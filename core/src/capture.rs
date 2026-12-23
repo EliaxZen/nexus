@@ -82,8 +82,10 @@ pub fn attempts(src: &Source, area: Area, plan: &Plan) -> Vec<Attempt> {
     if plan.codec == Codec::Hevc {
         // Placa sem HEVC: volta ao H.264, que qualquer uma tem.
         let mut p = Plan { codec: Codec::H264, ..*plan };
-        if p.width > 4096 || p.height > 4096 {
-            (p.width, p.height) = crate::share::Resolution::P1440.fit((p.width, p.height));
+        // O H.264 das placas para em 4096 no lado maior.
+        let long = p.width.max(p.height);
+        if long > 4096 {
+            (p.width, p.height) = (p.width * 4096 / long & !1, p.height * 4096 / long & !1);
         }
         plans.push(p);
     }
@@ -316,7 +318,7 @@ mod tests {
         assert_eq!(v.len(), if cfg!(windows) { 7 } else { 1 });
         let last = v.last().unwrap();
         assert_eq!((last.encoder.as_str(), last.codec), ("libx264", Codec::H264));
-        assert!(!last.filter.contains("width=5120"), "{}", last.filter);
+        assert!(last.filter.contains("width=4096:height=1152"), "{}", last.filter);
     }
     #[test]
     fn taxa_desce_com_perda_e_volta_ao_alvo() {
