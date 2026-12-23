@@ -1133,9 +1133,11 @@ fn same_line(a: &ChatLine, b: &ChatLine) -> bool {
 }
 /// Hora do dia; de outro dia, com a data.
 fn clock(at: u64) -> String {
-    use chrono::{DateTime, Local};
-    let Some(t) = DateTime::from_timestamp(at as i64, 0).map(|t| t.with_timezone(&Local)) else { return String::new() };
-    t.format(if t.date_naive() == Local::now().date_naive() { "%H:%M" } else { "%d/%m %H:%M" }).to_string()
+    use jiff::{Timestamp, tz::TimeZone};
+    // Sem saber o fuso, melhor nenhuma hora do que a errada.
+    let (Ok(t), Ok(tz)) = (Timestamp::from_second(at as i64), TimeZone::try_system()) else { return String::new() };
+    let (t, now) = (t.to_zoned_datetime(tz.clone()), Timestamp::now().to_zoned_datetime(tz));
+    t.strftime(if t.date() == now.date() { "%H:%M" } else { "%d/%m %H:%M" }).to_string()
 }
 
 fn quality(a: &App) -> Quality {
@@ -1160,6 +1162,8 @@ mod tests {
         let l = |who, at, past| chat::Line { id: at, from: id(who), author: Profile { name: "Ana Beatriz".into(), color: 1 }, at, text: "veja https://a.com".into(), past };
         let v = chat_rows(&[l(1, 10, true), l(1, 20, false), l(1, 30, false), l(2, 40, false), l(2, 900, false)], id(2));
         assert_eq!(v.iter().map(|x| (x.head, x.me)).collect::<Vec<_>>(), [(true, false), (true, false), (false, false), (true, true), (true, true)]);
+        // 10 s depois de 1970 é outro dia em qualquer fuso; agora é hoje.
+        assert_eq!((v[0].time.len(), clock(chat::now()).len()), (11, 5));
         assert_eq!((v[0].initials.as_str(), v[0].links.row_count()), ("AB", 1));
     }
 }
