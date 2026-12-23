@@ -113,6 +113,7 @@ mod desktop {
         f
     }
     pub fn call_state(_: &str, _: bool, _: bool) {}
+    pub fn to_background() {}
     pub fn on_action(_: impl Fn(super::Action) + Send + 'static) {}
     pub fn install(path: &Path) -> anyhow::Result<()> {
         #[cfg(windows)]
@@ -206,6 +207,9 @@ pub mod mobile {
     }
     pub fn in_call(on: bool) -> bool {
         call(|e, a| e.call_method(a, "inCall", "(Z)Z", &[JValue::Bool(on as u8)])?.z()).unwrap_or(true)
+    }
+    pub fn to_background() {
+        call(|e, a| e.call_method(a, "toBackground", "()V", &[])?.v());
     }
     /// (largura, altura, Hz) da tela do aparelho.
     pub fn display() -> (u32, u32, u32) {

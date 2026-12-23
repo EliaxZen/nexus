@@ -25,7 +25,20 @@ Visualizador de Eventos > Logs do Windows > Aplicativo > erro com origem **Appli
 
 Outro valor significa outra falha.
 
+## Confirmado num PC afetado
+
+Em 23/12/2026, num Windows 11 com RTX 5070 (driver 32.0.16.2147), as duas quedas registradas tinham exatamente os deslocamentos da tabela. Com o pacote do CI feito do commit `933843b`:
+
+- NVENC (H.264 e HEVC) e x264 funcionam em 2560×1440.
+- Duas instâncias na mesma sala: monitor em HEVC com o som do PC, imagem recebida do outro lado. Encerrar à força o processo da transmissão não derruba a conversa.
+- O Media Foundation não abre nessa placa: `Could not create the texture (80070057)`. O FFmpeg 9.1 oficial dá o mesmo erro com os mesmos filtros. Ali não faz falta, porque o NVENC vem antes. Em placa Intel, que depende dele, falta testar; o x264 é o plano B.
+
+Placas AMD e Intel continuam sem teste.
+
 ## E o Defender?
+
+Nesse PC ele não fechou o app. Acusou só o instalador baixado da 0.1.0 (`Trojan:Win32/Bearfoos.A!ml`), 7 segundos **depois** da queda, e não registrou nada perto da queda da 0.2.0. O pacote novo não foi acusado, mas chegou pelo `gh`, sem a marca de arquivo baixado pelo navegador: isso não prova que o aviso acabou.
+
 
 Esta falha explica o fechamento sem o Defender. O aviso dele pode ter vindo do arquivo, que é novo e sem assinatura, ou da própria queda. São coisas separadas: veja [defender.md](defender.md).
 

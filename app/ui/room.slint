@@ -1,6 +1,6 @@
 import { Theme, Icons } from "theme.slint";
-import { Button, Kind, Hint, Label, Title, Icon, IconButton, Avatar, Brand, Slider } from "widgets.slint";
-import { App, Modal, Person, Sound } from "state.slint";
+import { Button, Kind, Hint, Label, Title, Icon, IconButton, Avatar, Slider, Appear } from "widgets.slint";
+import { App, Page, Modal, Person, Sound } from "state.slint";
 
 component Control inherits Rectangle {
     in property <image> icon;
@@ -17,6 +17,8 @@ component Control inherits Rectangle {
     border-width: accent || danger ? 0px : 1px;
     border-color: active ? Theme.primary : Theme.border-strong;
     background: danger ? Theme.danger-bg : accent ? (t.has-hover ? Theme.primary-hover : Theme.primary) : active ? Theme.primary-soft : t.has-hover ? Theme.surface-3 : Theme.surface-2;
+    opacity: t.pressed ? 0.8 : 1;
+    animate background, border-color, opacity { duration: Theme.fast; }
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => { t.clicked(); }
@@ -31,18 +33,24 @@ component Control inherits Rectangle {
 
 component PersonRow inherits Rectangle {
     in property <Person> p;
-    height: 52px;
+    property <bool> here: false;
+    height: here && !p.leaving ? 52px : 0px;
+    animate height { duration: Theme.normal; easing: ease-out; }
+    init => { if (self.height == 0px) { here = true; } }
+    opacity: self.height / 52px;
+    clip: self.height < 52px;
     border-radius: 8px;
     background: open.has-hover ? Theme.surface-3 : transparent;
     accessible-role: button;
     accessible-label: p.me ? p.name : "Volume de " + p.name;
     accessible-action-default => { open.clicked(); }
     open := TouchArea {
-        enabled: !p.me;
+        enabled: !p.me && !p.leaving;
         mouse-cursor: p.me ? default : pointer;
         clicked => { App.person-id = p.id; App.modal = Modal.person; }
     }
     HorizontalLayout {
+        height: 52px;
         spacing: 12px;
         VerticalLayout { alignment: center; Avatar { size: 38px; initials: p.initials; tone: p.tone; speaking: p.speaking; } }
         VerticalLayout {
@@ -97,16 +105,18 @@ export component RoomPage inherits Rectangle {
             background: Theme.surface;
             Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
             HorizontalLayout {
-                padding-left: 16px; padding-right: 12px;
-                spacing: 14px;
-                Brand { compact: true; }
+                padding-left: 8px; padding-right: 12px;
+                spacing: 8px;
+                VerticalLayout { alignment: center; IconButton { icon: Icons.arrow-left; label: "Voltar ao início sem sair da chamada"; clicked => { App.page = Page.home; } } }
                 VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 1;
                     Label { text: App.room-name; font-size: 17px; font-weight: 650; }
                     Hint { text: App.connection; font-size: 12px; wrap: no-wrap; overflow: elide; }
                 }
-                VerticalLayout { alignment: center; Button { text: "Convidar"; icon: Icons.link; clicked => { App.modal = Modal.invite; } } }
+                VerticalLayout { alignment: center; IconButton { icon: Icons.settings; label: "Configurações"; clicked => { App.page = Page.settings; } } }
+                if root.compact: VerticalLayout { alignment: center; IconButton { icon: Icons.link; label: "Convidar"; clicked => { App.modal = Modal.invite; } } }
+                if !root.compact: VerticalLayout { alignment: center; Button { text: "Convidar"; icon: Icons.link; clicked => { App.modal = Modal.invite; } } }
             }
         }
         HorizontalLayout {
@@ -185,6 +195,8 @@ export component RoomPage inherits Rectangle {
                         alignment: center;
                         spacing: 28px;
                         for p in App.people: VerticalLayout {
+                            opacity: p.leaving ? 0 : 1;
+                            animate opacity { duration: Theme.normal; }
                             spacing: 10px;
                             HorizontalLayout {
                                 alignment: center;
@@ -203,9 +215,12 @@ export component RoomPage inherits Rectangle {
                 }
                 if App.watching-id == "" && root.compact: People { }
             }
-            if !root.compact && !root.expanded && root.show-people: Rectangle {
-                width: 290px;
-                People { }
+            if !root.compact && !root.expanded: Rectangle {
+                width: root.show-people ? 290px : 0px;
+                animate width { duration: Theme.normal; easing: ease-out; }
+                visible: self.width > 0px;
+                clip: true;
+                People { x: 0; width: 290px; }
                 Rectangle { x: 0; width: 1px; background: Theme.border; }
             }
         }

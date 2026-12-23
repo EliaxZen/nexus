@@ -63,6 +63,7 @@ export component SettingsPage inherits Flickable {
                 current: Theme.light ? 1 : 0;
                 chosen(i) => { App.set-theme(i == 1); }
             }
+            Toggle { title: "Reduzir animações"; hint: "Telas e botões mudam na hora, sem deslizar."; checked <=> Theme.still; changed(on) => { App.set-still(on); } }
         }
 
         Section {
@@ -86,7 +87,7 @@ export component SettingsPage inherits Flickable {
             if !App.mobile: Hint { text: "A transmissão falha? O teste abre cada codificador deste computador e mostra qual funciona. Ninguém vê a sua tela."; }
             if !App.mobile: HorizontalLayout {
                 alignment: start;
-                Button { text: "Testar transmissão"; clicked => { App.test-share(); } }
+                Button { text: "Testar transmissão"; enabled: !App.sharing; clicked => { App.test-share(); } }
             }
         }
         HorizontalLayout { alignment: start; AboutSlint { width: 160px; height: 70px; } }

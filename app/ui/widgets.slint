@@ -10,6 +10,22 @@ export component Icon inherits Image {
     image-fit: contain;
 }
 
+// Surge com um leve deslize quando é criado.
+export component Appear inherits Rectangle {
+    in property <length> slide: 10px;
+    property <bool> here: false;
+    property <float> shown: here ? 1 : 0;
+    animate shown { duration: Theme.normal; easing: ease-out; }
+    // A leitura antes da troca dá à animação o ponto de partida.
+    init => { if (shown == 0) { here = true; } }
+    opacity: shown;
+    Rectangle {
+        y: (1 - root.shown) * root.slide;
+        height: root.height;
+        @children
+    }
+}
+
 export component Label inherits Text {
     color: Theme.text;
     font-size: 14px;
@@ -43,9 +59,9 @@ export component Button inherits Rectangle {
     border-radius: 8px;
     border-width: kind == Kind.secondary ? 1px : 0px;
     border-color: Theme.border-strong;
-    opacity: enabled ? 1 : 0.5;
+    opacity: !enabled ? 0.5 : touch.pressed ? 0.8 : 1;
     background: kind == Kind.primary ? (touch.has-hover ? Theme.primary-hover : Theme.primary) : kind == Kind.danger ? Theme.danger-bg : touch.has-hover ? Theme.surface-3 : kind == Kind.ghost ? transparent : Theme.surface;
-    animate background { duration: 120ms; }
+    animate background, opacity { duration: Theme.fast; }
 
     accessible-role: button;
     accessible-label: text;
@@ -86,16 +102,21 @@ export component Button inherits Rectangle {
 export component IconButton inherits Rectangle {
     in property <image> icon;
     in property <string> label;
+    in property <bool> active;
+    in property <bool> danger;
     callback clicked <=> t.clicked;
+    out property <bool> pressed <=> t.pressed;
     width: 44px;
     height: 44px;
     border-radius: 8px;
-    background: t.has-hover ? Theme.surface-3 : transparent;
+    background: danger ? Theme.danger-bg : active ? Theme.primary-soft : t.has-hover ? Theme.surface-3 : transparent;
+    opacity: t.pressed ? 0.8 : 1;
+    animate background, opacity { duration: Theme.fast; }
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { t.clicked(); }
     t := TouchArea { mouse-cursor: pointer; }
-    Icon { icon: root.icon; tint: Theme.muted; }
+    Icon { icon: root.icon; tint: root.danger ? #ffffff : root.active ? Theme.primary : Theme.muted; }
 }
 
 export component Field inherits Rectangle {
@@ -108,6 +129,7 @@ export component Field inherits Rectangle {
     border-radius: 8px;
     border-width: 1px;
     border-color: input.has-focus ? Theme.primary : Theme.border-strong;
+    animate border-color { duration: Theme.fast; }
     background: Theme.surface;
     clip: true;
     if input.text == "": Text {
@@ -141,6 +163,7 @@ export component Avatar inherits Rectangle {
     background: Theme.avatars[tone];
     border-width: speaking ? 3px : 0px;
     border-color: Theme.mint;
+    animate border-width { duration: Theme.fast; }
     Text {
         text: root.initials;
         color: #171421;
@@ -174,12 +197,12 @@ export component Toggle inherits Rectangle {
             Rectangle {
                 width: 46px; height: 26px; border-radius: 13px;
                 background: root.checked ? Theme.primary : Theme.surface-3;
-                animate background { duration: 120ms; }
+                animate background { duration: Theme.fast; }
                 Rectangle {
                     x: root.checked ? 23px : 3px;
                     width: 20px; height: 20px; border-radius: 10px;
                     background: root.checked ? Theme.primary-text : Theme.muted;
-                    animate x { duration: 120ms; easing: ease-out; }
+                    animate x { duration: Theme.fast; easing: ease-out; }
                 }
             }
         }
@@ -211,6 +234,7 @@ export component Choice inherits VerticalLayout {
             border-width: 1px;
             border-color: on ? Theme.primary : Theme.border;
             background: on ? Theme.primary-soft : t.has-hover ? Theme.surface-3 : Theme.surface;
+            animate background, border-color { duration: Theme.fast; }
             accessible-role: radio-button;
             accessible-label: o;
             accessible-checked: on;
@@ -343,7 +367,7 @@ export component Brand inherits HorizontalLayout {
     }
 }
 
-export component Dialog inherits Rectangle {
+export component Dialog inherits Appear {
     in property <string> title;
     in property <string> subtitle;
     in property <bool> closable: true;

@@ -109,6 +109,9 @@ class MainActivity : NativeActivity() {
         return "$why (${i.status}) ${i.description.orEmpty()}"
     }
 
+    /** Voltar durante a chamada: a tela some, a conversa fica. */
+    fun toBackground() = runOnUiThread { moveTaskToBack(true) }
+
     fun routes(): IntArray = sound.list()
 
     fun useRoute(kind: Int): Boolean {

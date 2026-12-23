@@ -46,6 +46,8 @@ pub struct Data {
     key: [u8; 32],
     pub profile: Option<Profile>,
     pub light: bool,
+    /// Reduzir animações.
+    pub still: bool,
     /// Só existe nos arquivos da versão 0.1; vira `sound.speak.clean`.
     #[serde(skip_serializing_if = "Option::is_none")]
     noise: Option<bool>,
@@ -64,6 +66,7 @@ impl Default for Data {
             key: rand::random(),
             profile: None,
             light: false,
+            still: false,
             noise: None,
             sound: Sound::default(),
             people: HashMap::new(),
@@ -166,7 +169,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("nexus.json"), br#"{"light":true,"noise":false,"input":"Headset","output":""}"#).unwrap();
         let mut s = Store::open(&d);
-        assert_eq!((s.data.light, s.data.sound.speak.clean, s.data.input.as_str()), (true, Clean::Off, "Headset"));
+        assert_eq!((s.data.light, s.data.still, s.data.sound.speak.clean, s.data.input.as_str()), (true, false, Clean::Off, "Headset"));
         let id = s.key().public();
         s.set_person(id, Person { voice: 1.6, ..Default::default() });
         s.data.sound.speak.clean = Clean::Strong;

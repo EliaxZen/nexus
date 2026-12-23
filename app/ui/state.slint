@@ -15,6 +15,8 @@ export struct Person {
     silenced: bool,
     // "23 ms · perda 0% · …"
     link: string,
+    // Acabou de sair: a linha some com animação.
+    leaving: bool,
 }
 export struct RecentRoom { name: string, when: string }
 export struct SourceItem { title: string, detail: string, window: bool }
@@ -31,6 +33,8 @@ export global App {
     in property <bool> toast-error;
     // Mensagem enquanto conecta; vazia = livre.
     in property <string> busy;
+    // Continua valendo com outra tela aberta.
+    in property <bool> in-call;
 
     in-out property <string> my-name;
     in-out property <string> my-initials;
@@ -89,6 +93,9 @@ export global App {
 
     callback save-profile();
     callback set-theme(bool);
+    callback set-still(bool);
+    // Android: esconde o app sem encerrar a chamada.
+    callback to-background();
     callback create-room(string);
     callback join(string);
     callback join-recent(int);
