@@ -178,7 +178,7 @@ export component RoomPage inherits Rectangle {
                 property <length> w: root.compact ? (root.width - 28px - 4 * 6px) / 5 : 88px;
                 Control { width: w; icon: App.muted ? Icons.mic-off : Icons.mic; text: App.muted ? "Ativar mic" : "Microfone"; active: App.muted; clicked => { App.toggle-mute(); } }
                 Control { width: w; icon: App.deafened ? Icons.headphones-off : Icons.headphones; text: App.deafened ? "Ativar som" : "Som"; active: App.deafened; clicked => { App.toggle-deafen(); } }
-                Control { width: w; icon: App.sharing ? Icons.stop : Icons.share; text: App.sharing ? "Parar tela" : "Compartilhar"; accent: !App.sharing; active: App.sharing; clicked => { if (App.sharing) { App.stop-share(); } else { App.open-share(); } } }
+                Control { width: w; icon: App.sharing ? Icons.stop : Icons.share; text: App.sharing ? "Parar tela" : root.compact ? "Tela" : "Compartilhar"; accent: !App.sharing; active: App.sharing; clicked => { if (App.sharing) { App.stop-share(); } else { App.open-share(); } } }
                 Control { width: w; icon: root.compact ? Icons.link : Icons.users; text: root.compact ? "Convidar" : "Pessoas"; active: !root.compact && root.show-people; clicked => { if (root.compact) { App.modal = Modal.invite; } else { root.show-people = !root.show-people; } } }
                 Control { width: w; icon: Icons.phone-off; text: "Sair"; danger: true; clicked => { App.modal = Modal.leave; } }
             }

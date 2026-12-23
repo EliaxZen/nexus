@@ -425,7 +425,6 @@ impl Shared {
             a.set_muted(false);
             a.set_deafened(false);
             a.set_sharing(false);
-            a.set_people(list(vec![]));
             s.refresh_room(&a);
             a.set_page(Page::Room);
         });
@@ -692,7 +691,11 @@ impl Shared {
     fn refresh_people(&self, last: &mut Vec<Person>) {
         let c = self.call.lock().unwrap();
         if c.room.is_none() {
-            last.clear();
+            if !std::mem::take(last).is_empty()
+                && let Some(u) = self.ui.upgrade()
+            {
+                u.global::<App>().set_people(list(vec![]));
+            }
             return;
         }
         let me = self.profile();
@@ -732,7 +735,10 @@ impl Shared {
         }
     }
 
-    fn refresh_metrics(&self) {
+    fn refresh_metrics(self: &Arc<Self>) {
+        if self.voice.try_lock().is_ok_and(|v| v.as_ref().is_some_and(|v| v.lost())) {
+            self.start_voice();
+        }
         let (Some(u), Some(room)) = (self.ui.upgrade(), self.room()) else { return };
         let a = u.global::<App>();
         let n = room.peers();

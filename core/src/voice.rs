@@ -141,6 +141,7 @@ pub struct Voice {
     pub muted: Arc<AtomicBool>,
     mic: Arc<AtomicU32>,
     pub mixer: Arc<Mixer>,
+    lost: Arc<AtomicBool>,
     _stop: mpsc::Sender<()>,
     /// Problema ao abrir o microfone ou a saída, para avisar na tela.
     pub problem: Option<String>,
@@ -157,15 +158,16 @@ impl Voice {
         let mic = Arc::new(AtomicU32::new(0));
         let (stop, stopped) = mpsc::channel::<()>();
         let (ready, is_ready) = mpsc::channel();
-        let (m, mu, mx) = (mic.clone(), muted.clone(), mixer.clone());
+        let lost = Arc::new(AtomicBool::new(false));
+        let (m, mu, mx, gone) = (mic.clone(), muted.clone(), mixer.clone(), lost.clone());
         // Os streams do cpal ficam presos à thread que os criou.
         std::thread::Builder::new()
             .name("nexus-audio".into())
             .spawn(move || {
                 let (mic_tx, mic_rx) = mpsc::sync_channel::<Vec<f32>>(64);
                 let (ref_tx, ref_rx) = mpsc::sync_channel::<Vec<f32>>(64);
-                let out = open_output(&opt.output, mx, ref_tx);
-                let inp = open_input(&opt.input, mic_tx);
+                let out = open_output(&opt.output, mx, ref_tx, gone.clone());
+                let inp = open_input(&opt.input, mic_tx, gone);
                 let problem = match (&inp, &out) {
                     (Err(e), _) => {
                         tracing::warn!("microfone: {e:#}");
@@ -185,10 +187,23 @@ impl Voice {
             })
             .unwrap();
         let problem = is_ready.recv_timeout(Duration::from_secs(5)).unwrap_or(Some("O som demorou para responder.".into()));
-        Self { muted, mic, mixer, _stop: stop, problem }
+        Self { muted, mic, mixer, lost, _stop: stop, problem }
+    }
+    /// O fone saiu ou o sistema trocou de aparelho: é preciso começar de novo.
+    pub fn lost(&self) -> bool {
+        self.lost.load(Relaxed)
     }
     pub fn speaking(&self) -> bool {
         !self.muted.load(Relaxed) && f32::from_bits(self.mic.load(Relaxed)) > 0.01
+    }
+}
+
+fn on_error(what: &'static str, lost: Arc<AtomicBool>) -> impl FnMut(cpal::Error) + Send + 'static {
+    move |e| {
+        tracing::warn!("{what}: {e}");
+        if matches!(e.kind(), cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated) {
+            lost.store(true, Relaxed);
+        }
     }
 }
 
@@ -201,7 +216,7 @@ fn find(name: &str, all: Result<impl Iterator<Item = cpal::Device>, cpal::Error>
     default.ok_or_else(|| anyhow!("nenhum aparelho encontrado"))
 }
 
-fn open_input(name: &str, tx: mpsc::SyncSender<Vec<f32>>) -> Result<cpal::Stream> {
+fn open_input(name: &str, tx: mpsc::SyncSender<Vec<f32>>, lost: Arc<AtomicBool>) -> Result<cpal::Stream> {
     let host = cpal::default_host();
     let dev = find(name, host.input_devices(), host.default_input_device())?;
     let cfg = dev.default_input_config().context("sem acesso")?;
@@ -222,7 +237,7 @@ fn open_input(name: &str, tx: mpsc::SyncSender<Vec<f32>>) -> Result<cpal::Stream
         rs.run(&mono, 1, |s| out.push(s));
         tx.try_send(out).ok();
     };
-    let err = |e| tracing::warn!("microfone: {e}");
+    let err = on_error("microfone", lost);
     let c = cfg.config();
     use cpal::SampleFormat as F;
     let s = match cfg.sample_format() {
@@ -235,7 +250,7 @@ fn open_input(name: &str, tx: mpsc::SyncSender<Vec<f32>>) -> Result<cpal::Stream
     Ok(s)
 }
 
-fn open_output(name: &str, mixer: Arc<Mixer>, echo: mpsc::SyncSender<Vec<f32>>) -> Result<cpal::Stream> {
+fn open_output(name: &str, mixer: Arc<Mixer>, echo: mpsc::SyncSender<Vec<f32>>, lost: Arc<AtomicBool>) -> Result<cpal::Stream> {
     let host = cpal::default_host();
     let dev = find(name, host.output_devices(), host.default_output_device())?;
     let cfg = dev.default_output_config().context("sem acesso")?;
@@ -257,7 +272,7 @@ fn open_output(name: &str, mixer: Arc<Mixer>, echo: mpsc::SyncSender<Vec<f32>>) 
             }
         }
     };
-    let err = |e| tracing::warn!("saída de som: {e}");
+    let err = on_error("saída de som", lost);
     let c = cfg.config();
     use cpal::SampleFormat as F;
     let s = match cfg.sample_format() {
