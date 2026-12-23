@@ -14,13 +14,12 @@ MINGW=8acff4e19351ada59baa61f4bbc2bc4f19377410 # v14.x
 NVENC=f2053071ea93137255b6dcf42e9b4c9e0965a44e
 AMF=57ee0cfb0e1a08d9041f77435653794c1b012be0
 mkdir -p "$W" "$OUT"; cd "$W"
-if [ ! -d ffmpeg-$FFVER ]; then
-  curl -fsSL -o ff.tar.xz https://ffmpeg.org/releases/ffmpeg-$FFVER.tar.xz
-  echo "$FFSHA  ff.tar.xz" | sha256sum -c --quiet
-  tar xJf ff.tar.xz
-fi
+# O cache do CI pode devolver estas pastas pela metade: só vale o arquivo conferido, aberto de novo.
+ffsum() { echo "$FFSHA  ff.tar.xz" | sha256sum -c --quiet; }
+ffsum 2>/dev/null || { curl -fsSL -o ff.tar.xz https://ffmpeg.org/releases/ffmpeg-$FFVER.tar.xz; ffsum; }
+rm -rf ffmpeg-$FFVER; tar xJf ff.tar.xz
 at() { # pasta, endereço, commit, [parte do repositório]
-  [ -d "$1" ] && [ "$(git -C "$1" rev-parse HEAD)" = "$3" ] && return
+  [ -d "$1/.git" ] && [ "$(git -C "$1" rev-parse HEAD 2>/dev/null)" = "$3" ] && git -C "$1" reset -q --hard && return
   rm -rf "$1"; git init -q "$1"
   if [ -n "${4:-}" ]; then git -C "$1" sparse-checkout set "$4"; fi
   git -C "$1" fetch -q --depth 1 --filter=blob:none "$2" "$3"
@@ -53,10 +52,8 @@ linux)
 windows)
   P=x86_64-w64-mingw32
   # Cabeçalhos novos do mingw-w64: a captura Windows.Graphics.Capture precisa deles.
-  if [ ! -d mingw-inc ]; then
-    at mingw-w64 https://github.com/mingw-w64/mingw-w64 $MINGW
-    mkdir -p mh && (cd mh && ../mingw-w64/mingw-w64-headers/configure --host=$P --prefix="$W/mingw-inc" --with-default-msvcrt=msvcrt >/dev/null && make install >/dev/null)
-  fi
+  at mingw-w64 https://github.com/mingw-w64/mingw-w64 $MINGW
+  rm -rf mh mingw-inc; mkdir mh; (cd mh && ../mingw-w64/mingw-w64-headers/configure --host=$P --prefix="$W/mingw-inc" --with-default-msvcrt=msvcrt >/dev/null && make install >/dev/null)
   at nv-codec-headers https://github.com/FFmpeg/nv-codec-headers $NVENC
   make -s -C nv-codec-headers install PREFIX="$OUT" >/dev/null
   at AMF https://github.com/GPUOpen-LibrariesAndSDKs/AMF $AMF amf/public/include
