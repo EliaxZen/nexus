@@ -88,7 +88,8 @@ pub fn attempts(src: &Source, area: Area, plan: &Plan) -> Vec<Attempt> {
         plans.push(p);
     }
     let one = |p: Plan| {
-        encoders(p.codec).iter().map(move |(name, opts)| Attempt {
+        // Fora do Windows só há o x264, que não faz HEVC.
+        encoders(p.codec).iter().filter(move |(name, _)| p.codec == Codec::H264 || *name != "libx264").map(move |(name, opts)| Attempt {
             filter: filter(src, area, &p, name),
             encoder: name.to_string(),
             opts: opts.to_string(),
@@ -98,10 +99,7 @@ pub fn attempts(src: &Source, area: Area, plan: &Plan) -> Vec<Attempt> {
             pace: src.target == Target::Test,
         })
     };
-    let mut v: Vec<Attempt> = plans.into_iter().flat_map(one).collect();
-    // Fora do Windows os dois formatos caem no mesmo codificador.
-    v.dedup_by(|a, b| a.encoder == b.encoder);
-    v
+    plans.into_iter().flat_map(one).collect()
 }
 
 impl Out for Room {
@@ -155,6 +153,10 @@ impl Sharing {
         let stop = Arc::new(AtomicBool::new(false));
         let r = sender::start(program.to_owned(), attempts(&src, area, &plan), Arc::new(room), q.mode != Mode::Manual, stop.clone(), notice)?;
         Ok(Self { stop, info: r.info, encoder: r.encoder })
+    }
+    /// Já acabou sozinha; o aviso saiu ou está saindo.
+    pub fn over(&self) -> bool {
+        self.stop.load(Relaxed)
     }
 }
 impl Drop for Sharing {
@@ -307,13 +309,14 @@ mod tests {
         assert!(f.contains("hmonitor=77:max_framerate=120:crop_left=440:crop_right=440:width=2560:height=1440"), "{f}");
         assert!(!f.contains("hwdownload"));
     }
-    #[cfg(windows)]
     #[test]
     fn hevc_cai_para_h264() {
-        let q = Quality::default();
-        let p = Plan { codec: Codec::Hevc, ..plan(&SRC, Area::Full, &q) };
+        let p = Plan { codec: Codec::Hevc, width: 5120, ..plan(&SRC, Area::Full, &Quality::default()) };
         let v = attempts(&SRC, Area::Full, &p);
-        assert_eq!((v.len(), v[0].encoder.as_str(), v.last().unwrap().encoder.as_str()), (7, "hevc_nvenc", "libx264"));
+        assert_eq!(v.len(), if cfg!(windows) { 7 } else { 1 });
+        let last = v.last().unwrap();
+        assert_eq!((last.encoder.as_str(), last.codec), ("libx264", Codec::H264));
+        assert!(!last.filter.contains("width=5120"), "{}", last.filter);
     }
     #[test]
     fn taxa_desce_com_perda_e_volta_ao_alvo() {

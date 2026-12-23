@@ -8,6 +8,7 @@ use nexus_core::invite::Invite;
 use nexus_core::proto::{Profile, State};
 use nexus_core::room::{Event, Node, Room, Sink};
 use nexus_core::share::{FPS, Mode, Plan, Quality, Resolution};
+#[cfg(not(target_os = "android"))]
 use nexus_core::sender::{self, Notice};
 use nexus_core::store::{Recent, Store};
 use nexus_core::update::{self, Update};
@@ -805,16 +806,21 @@ impl Shared {
                         let (i, soft) = (sh.info, sh.encoder == "libx264");
                         let system = q.audio.then(|| voice::system_audio(q.audio_kbps(), only, Arc::new(move |k, at, d: &[u8]| room.send_audio(k, at, d)))).flatten();
                         let mut c = s.call.lock().unwrap();
-                        if c.room.is_some() {
+                        // Pode ter caído nesse meio-tempo: o aviso já foi, e não há o que mostrar como no ar.
+                        let live = c.room.is_some() && !sh.over();
+                        if live {
                             (c.sharing, c.system) = (Some(sh), system);
+                            s.ui(|_, a| a.set_sharing(true));
                         }
                         drop(c);
+                        if !live {
+                            return s.ui(|_, a| a.set_busy("".into()));
+                        }
                         s.toast(
                             if soft && cfg!(windows) { "No ar, mas sem a placa de vídeo: 4K pode engasgar.".to_owned() } else { format!("No ar em {}×{}, até {} FPS", i.width, i.height, i.fps) },
                             soft && cfg!(windows),
                         );
                         s.chime(Chime::ShareOn);
-                        s.ui(|_, a| a.set_sharing(true));
                     }
                 }
                 s.ui(|_, a| a.set_busy("".into()));
