@@ -5,7 +5,7 @@ use iroh::EndpointId;
 use nexus_core::capture::{self, Area, Sharing, Source};
 use nexus_core::invite::Invite;
 use nexus_core::proto::{Profile, State};
-use nexus_core::room::{Audio, Event, Node, Room, Sink};
+use nexus_core::room::{Event, Node, Room, Sink};
 use nexus_core::share::{FPS, Mode, Plan, Quality, Resolution};
 use nexus_core::store::{Recent, Store};
 use nexus_core::update::{self, Update};
@@ -645,7 +645,7 @@ impl Shared {
                     Ok(sh) => {
                         let (i, soft) = (sh.info, sh.encoder == "libx264");
                         tracing::info!("transmitindo {}x{} a {} FPS com {}", i.width, i.height, i.fps, sh.encoder);
-                        let system = q.audio.then(|| voice::system_audio(Arc::new(move |k: Audio, d: &[u8]| room.send_audio(k, d)))).flatten();
+                        let system = q.audio.then(|| voice::system_audio(Arc::new(move |k: nexus_core::room::Audio, d: &[u8]| room.send_audio(k, d)))).flatten();
                         let mut c = s.call.lock().unwrap();
                         if c.room.is_some() {
                             (c.sharing, c.system) = (Some(sh), system);

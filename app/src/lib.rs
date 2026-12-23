@@ -21,7 +21,8 @@ pub fn desktop() {
 fn android_main(app: slint::android::AndroidApp) {
     use tracing_subscriber::layer::SubscriberExt;
     if let Ok(l) = tracing_android::layer("nexus") {
-        tracing::subscriber::set_global_default(tracing_subscriber::registry().with(l)).ok();
+        let f = tracing_subscriber::EnvFilter::new("error,nexus_core=info,nexus_app=info");
+        tracing::subscriber::set_global_default(tracing_subscriber::registry().with(f).with(l)).ok();
     }
     let dir = app.internal_data_path().expect("pasta do app");
     let links = platform::init(&app);
