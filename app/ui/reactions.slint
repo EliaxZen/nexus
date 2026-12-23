@@ -1,0 +1,93 @@
+import { Theme, Icons } from "theme.slint";
+import { Icon } from "widgets.slint";
+import { App, Floater, Sound } from "state.slint";
+
+// A ordem é a do protocolo: o número viaja, a imagem é daqui. Só dá para acrescentar no fim.
+export global Reactions {
+    out property <[image]> images: [
+        @image-url("icons/reactions/0-joinha.svg"), @image-url("icons/reactions/1-coracao.svg"),
+        @image-url("icons/reactions/2-riso.svg"), @image-url("icons/reactions/3-surpresa.svg"),
+        @image-url("icons/reactions/4-choro.svg"), @image-url("icons/reactions/5-palmas.svg"),
+        @image-url("icons/reactions/6-festa.svg"), @image-url("icons/reactions/7-fogo.svg"),
+    ];
+    out property <[string]> names: ["joinha", "coração", "riso", "surpresa", "choro", "palmas", "festa", "fogo"];
+}
+
+component Float inherits Rectangle {
+    in property <Floater> f;
+    in property <length> area-width;
+    in property <length> area-height;
+    // De 0 a 1 enquanto sobe. Com as animações reduzidas fica parada até sumir.
+    property <bool> up: false;
+    property <float> t: up ? 1 : 0;
+    animate t { duration: Theme.float; }
+    init => { if (self.t == 0 && !Theme.still) { self.up = true; } }
+    width: 110px;
+    height: 74px;
+    x: 8px + f.x * max(0px, area-width - self.width - 16px) + (Theme.still ? 0px : sin(t * 540deg) * 10px);
+    y: area-height - self.height - 16px - t * min(area-height * 0.65, 360px);
+    opacity: t < 0.7 ? 1 : (1 - t) / 0.3;
+    accessible-role: text;
+    accessible-label: f.name + " reagiu com " + Reactions.names[f.kind];
+    Image {
+        y: 0;
+        width: 46px * min(1, 0.4 + (Theme.still ? 1 : root.t * 9));
+        height: self.width;
+        source: Reactions.images[root.f.kind];
+    }
+    Rectangle {
+        y: 50px;
+        width: min(parent.width, n.preferred-width + 16px);
+        height: 22px;
+        border-radius: 11px;
+        background: #101116cc;
+        n := Text { width: min(self.preferred-width, root.width - 16px); text: root.f.name; color: #ffffff; font-size: 12px; font-weight: 600; overflow: elide; }
+    }
+}
+
+// Por cima do palco e da transmissão, sem receber cliques.
+export component Floaters inherits Rectangle {
+    for f in App.floaters: Float { f: f; area-width: root.width; area-height: root.height; }
+}
+
+export component ReactionPicker inherits Rectangle {
+    in property <bool> compact;
+    property <int> columns: compact ? 4 : 8;
+    property <length> cell: 50px;
+    width: columns * cell + 16px;
+    height: (compact ? 2 : 1) * cell + 60px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    background: Theme.surface;
+    TouchArea { }
+    for name[i] in Reactions.names: Rectangle {
+        x: 8px + mod(i, root.columns) * root.cell;
+        y: 8px + floor(i / root.columns) * root.cell;
+        width: root.cell; height: root.cell;
+        border-radius: 10px;
+        background: t.has-hover ? Theme.surface-3 : transparent;
+        animate background { duration: Theme.fast; }
+        accessible-role: button;
+        accessible-label: "Reagir com " + name;
+        accessible-action-default => { App.react(i); }
+        t := TouchArea { mouse-cursor: pointer; clicked => { App.react(i); } }
+        Image { width: t.pressed ? 28px : 34px; height: self.width; animate width { duration: Theme.fast; } source: Reactions.images[i]; }
+    }
+    Rectangle {
+        x: 8px; y: root.height - 48px;
+        width: parent.width - 16px; height: 40px;
+        border-radius: 8px;
+        background: st.has-hover ? Theme.surface-3 : transparent;
+        accessible-role: button;
+        accessible-label: Sound.reactions ? "Silenciar o som das reações" : "Ligar o som das reações";
+        accessible-action-default => { st.clicked(); }
+        st := TouchArea { mouse-cursor: pointer; clicked => { Sound.reactions = !Sound.reactions; Sound.changed(); } }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            VerticalLayout { alignment: center; Icon { icon: Sound.reactions ? Icons.volume : Icons.volume-off; tint: Theme.muted; width: 16px; height: 16px; } }
+            Text { text: Sound.reactions ? "Com som" : "Sem som"; color: Theme.muted; font-size: 13px; vertical-alignment: center; }
+        }
+    }
+}

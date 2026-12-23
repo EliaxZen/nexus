@@ -45,7 +45,7 @@ O protocolo muda uma única vez, na etapa 4, já com foto, chat e reações.
 - **Chat:** texto de até 2.000 caracteres, com limite de mensagens por pessoa. O texto vai para a tela como texto puro; link só abre com toque, se for `http` ou `https`.
 - **Links** aparecem num botão com o endereço inteiro, debaixo da mensagem. O texto em si nunca é interpretado.
 - **Histórico:** fica na memória de quem está na sala e some quando ela esvazia. Quem entra depois recebe as últimas 200 mensagens de uma pessoa presente. O app diz isso no chat. Essas mensagens antigas passam por quem as repassa, que poderia alterá-las; por isso aparecem marcadas como repassadas. Quem cai e volta pede de novo, e o que já tinha não se repete.
-- **Reações:** uma lista fixa de números, não texto livre; o som é escolha de quem ouve.
+- **Reações:** uma lista fixa de números, não texto livre; o som é escolha de quem ouve. Freio em quem manda e em quem recebe, e outro só para o som. Reação de quem você silenciou aparece sem som.
 - **Cartão** (nome, cor, status e número da foto): pode mudar com a sala aberta.
 - **Foto:** 256×256, recodificada no aparelho (o que elimina o EXIF), em fluxo próprio com limite de 64 KB, pedida só quando o resumo dela muda. Quem recebe decodifica com limite de tamanho.
 - **Google:** guarda perfil e preferências na pasta oculta do app no Drive da pessoa. A chave do aparelho nunca sobe; salas recentes, só com opção separada.

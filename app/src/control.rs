@@ -1,7 +1,7 @@
 //! Liga os botões da tela ao núcleo. Tudo que demora roda no tokio; a tela só é mexida na thread dela.
 use crate::view::Screen;
 use crate::people;
-use crate::{App, ChatLine, MainWindow, Modal, Page, Person, RecentRoom, Sound, SourceItem, Theme, platform};
+use crate::{App, ChatLine, Floater, MainWindow, Modal, Page, Person, RecentRoom, Sound, SourceItem, Theme, platform};
 use iroh::EndpointId;
 use nexus_core::diag::{self, Fall};
 use nexus_core::chat;
@@ -15,6 +15,7 @@ use nexus_core::sender::{self, Notice};
 use nexus_core::store::{Recent, Store};
 use nexus_core::update::{self, Update};
 use nexus_core::video::Codec;
+use nexus_core::voice::chime;
 use nexus_core::voice::{self, Chime, Mixer, SystemAudio, Talk, Voice};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::collections::{BTreeMap, HashMap};
@@ -55,6 +56,9 @@ pub struct Shared {
     gone: Mutex<HashMap<SharedString, Instant>>,
     heard: Mutex<BTreeMap<EndpointId, voice::mixer::Heard>>,
     pub devices: Mutex<(Vec<String>, Vec<String>)>,
+    /// Quantos sons de reação cabem.
+    pub cheers: Mutex<chat::Brake>,
+    floats: std::sync::atomic::AtomicU32,
     pub routes: Mutex<Vec<i32>>,
     /// Ligação telefônica em curso: (microfone, som) como estavam antes dela.
     phone: Mutex<Option<(bool, bool)>>,
@@ -111,6 +115,8 @@ impl Control {
             gone: Default::default(),
             heard: Default::default(),
             devices: Default::default(),
+            cheers: Mutex::new(chat::Brake::new(4, Duration::from_millis(400))),
+            floats: Default::default(),
             routes: Default::default(),
             phone: Default::default(),
             sources: Default::default(),
@@ -228,6 +234,7 @@ impl Shared {
         ui.global::<Theme>().set_still(d.still);
         a.set_people(list(vec![]));
         a.set_chat(list(vec![]));
+        a.set_floaters(list(vec![]));
         if let Some(p) = &d.profile {
             a.set_my_name(p.name.as_str().into());
             a.set_my_initials(initials(&p.name));
@@ -316,6 +323,13 @@ impl Shared {
             }
             s.show_chat(&a);
             true
+        });
+        on!(on_react, |s, a, kind| {
+            let kind = kind.clamp(0, chime::REACTIONS as i32 - 1) as u8;
+            if s.room().is_some_and(|r| r.react(kind)) {
+                s.float(&a, kind, "Você");
+                s.cheer(kind);
+            }
         });
         on!(on_open_link, |s, a, url| {
             // Só o que o próprio filtro reconhece como endereço da web chega ao sistema.
@@ -518,6 +532,7 @@ impl Shared {
             a.set_sharing(false);
             a.set_in_call(true);
             a.set_chat_open(false);
+            a.set_reacting(false);
             a.set_unread(0);
             s.show_chat(&a);
             s.refresh_room(&a);
@@ -611,9 +626,39 @@ impl Shared {
                     m.profile = card.profile;
                 }
             }
-            // As telas de reação e de foto vêm nas próximas etapas; o protocolo já as entende.
+            // Número desconhecido é de uma versão mais nova.
+            Event::Reaction { id, kind } if kind < chime::REACTIONS => {
+                let Some(name) = c.members.get(&id).map(|m| m.profile.name.clone()) else { return };
+                drop(c);
+                if !self.store.lock().unwrap().data.people.get(&id).is_some_and(|p| p.muted) {
+                    self.cheer(kind);
+                }
+                self.ui(move |s, a| s.float(&a, kind, &name));
+            }
+            // A tela da foto vem na próxima etapa; o protocolo já a entende.
             Event::Reaction { .. } | Event::Photo { .. } => {}
         }
+    }
+
+    fn float(&self, a: &App, kind: u8, name: &str) {
+        /// Um pouco mais que `Theme.float`.
+        const FLOAT: Duration = Duration::from_millis(2700);
+        let model = a.get_floaters();
+        let Some(m) = model.as_any().downcast_ref::<VecModel<Floater>>() else { return };
+        // Na tela cheia de reações, as mais antigas cedem o lugar.
+        if m.row_count() >= 16 {
+            m.remove(0);
+        }
+        let n = self.floats.fetch_add(1, Relaxed);
+        // A proporção áurea espalha sem repetir o lugar das últimas.
+        m.push(Floater { id: n as i32, kind: kind as i32, name: name.into(), x: (n as f32 * 0.618_034).fract() });
+        Timer::single_shot(FLOAT, move || {
+            if let Some(m) = model.as_any().downcast_ref::<VecModel<Floater>>()
+                && let Some(i) = m.iter().position(|f| f.id == n as i32)
+            {
+                m.remove(i);
+            }
+        });
     }
 
     fn show_chat(&self, a: &App) {

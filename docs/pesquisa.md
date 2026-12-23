@@ -21,19 +21,20 @@ Licenças e limites conferidos na fonte em 23/12/2026. "Sim" em Windows e Androi
 
 | Opção | Licença | Decisão |
 |---|---|---|
-| [Noto Emoji](https://github.com/googlefonts/noto-emoji) | Imagens Apache-2.0; fontes OFL-1.1 | **Sim, como imagem.** Compatível com a GPLv3 e completo |
-| [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) | MIT | Segunda opção |
+| [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) | MIT | **Sim, como imagem,** nas oito reações. SVG de poucos KB |
+| [Noto Emoji](https://github.com/googlefonts/noto-emoji) | Em dúvida: o README diz Apache-2.0, o `LICENSE` da raiz virou OFL-1.1 em 2024 | Não, até isso ficar claro |
 | [Twemoji](https://github.com/jdecked/twemoji) | Imagens CC BY 4.0 | Não: pede crédito visível |
 | [OpenMoji](https://github.com/hfg-gmuend/openmoji) | CC BY-SA 4.0 | Não: arte adaptada herda a licença |
 
-O app desenha com FemtoVG no Windows e Skia no Android. Os dois têm caminho para letras coloridas, mas o resultado depende da fonte de cada sistema. Com imagens, o emoji é igual nos dois aparelhos. A prova na tela fica para a etapa 5.
+O app desenha com FemtoVG no Windows e Skia no Android. Os dois têm caminho para letras coloridas, mas o resultado depende da fonte de cada sistema. Com imagens, o emoji é igual nos dois aparelhos. No Windows, a letra colorida foi conferida nos dois modos de desenho e serve ao chat; no Android falta ver num aparelho.
 
 ## Sons das reações
 
 | Opção | Licença | Decisão |
 |---|---|---|
-| [Kenney Interface Sounds](https://kenney.nl/assets/interface-sounds) | CC0 | **Sim** |
-| [Freesound](https://freesound.org), filtrando por CC0 | CC0, arquivo por arquivo | Complemento |
+| Gerados pelo próprio app, como os avisos | A do app | **Sim.** Nenhum arquivo, nenhuma licença para acompanhar |
+| [Kenney Interface Sounds](https://kenney.nl/assets/interface-sounds) | CC0 | Se os gerados não agradarem |
+| [Freesound](https://freesound.org), filtrando por CC0 | CC0, arquivo por arquivo | Idem |
 
 Os sons tocam pelo mesmo misturador dos avisos, que já é a referência do cancelamento de eco.
 

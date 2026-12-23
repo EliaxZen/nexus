@@ -46,6 +46,8 @@ impl Shared {
         g.set_original(s.original);
         g.set_chimes(d.chimes);
         g.set_alerts(d.chime_volume);
+        g.set_reactions(d.reactions);
+        g.set_cheers(d.reaction_volume);
         g.set_theme(pos(Theme::ALL, d.theme));
         g.set_enter_muted(d.enter_muted);
         g.set_warn_muted(d.warn_muted);
@@ -92,6 +94,8 @@ impl Shared {
             listen,
             chimes: g.get_chimes(),
             chime_volume: g.get_alerts(),
+            reactions: g.get_reactions(),
+            reaction_volume: g.get_cheers(),
             theme: at(Theme::ALL, g.get_theme()),
             enter_muted: g.get_enter_muted(),
             warn_muted: g.get_warn_muted(),
@@ -229,6 +233,14 @@ impl Shared {
         }
     }
 
+    /// O som de uma reação. Muitas de uma vez não viram barulho: algumas passam só na tela.
+    pub fn cheer(&self, kind: u8) {
+        let d = self.store.lock().unwrap().data.sound.clone();
+        if d.reactions && d.reaction_volume > 0.0 && !self.mixer.deafened.load(Relaxed) && self.cheers.lock().unwrap().pass() {
+            self.mixer.play(chime::reaction(kind), d.reaction_volume, None);
+        }
+    }
+
     /// A cada 75 ms, na thread da tela.
     pub fn tick_sound(self: &Arc<Self>) {
         let Some(u) = self.ui.upgrade() else { return };
@@ -255,7 +267,7 @@ impl Shared {
             match t {
                 Trouble::Muted if self.store.lock().unwrap().data.sound.warn_muted => self.toast("Você está falando, mas o microfone está desligado.", true),
                 Trouble::Muted => {}
-                Trouble::Silent => self.toast("Seu microfone não está captando nada. Veja se ele tem um botão de mudo ou escolha outro em Ajustes.", true),
+                Trouble::Silent => self.toast("Seu microfone não está captando nada. Veja se ele tem um botão de mudo ou escolha outro nas configurações de som.", true),
                 Trouble::Loud => self.toast("Seu microfone está estourando. Abaixe o volume dele no sistema ou fale um pouco mais longe.", true),
             }
         }
