@@ -33,6 +33,9 @@ slint = { version = "1.19", default-features = false, features = ["std", "compat
 jni = "0.21"
 tracing-android = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+
 [build-dependencies]
 slint-build = "1.19"
 winresource = "0.1"

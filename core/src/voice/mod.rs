@@ -40,6 +40,8 @@ pub struct Devices {
     pub output: String,
     /// Android: abre como ligação, que é o que permite falar no ouvido e pelo microfone do fone Bluetooth.
     pub call: bool,
+    /// Só tocar: não abre o microfone.
+    pub deaf: bool,
 }
 
 /// Microfone e saída abertos. Soltar isto fecha os dois.
@@ -66,9 +68,9 @@ impl Voice {
                 let (mic_tx, mic_rx) = mpsc::sync_channel::<Vec<f32>>(64);
                 let (heard_tx, heard_rx) = mpsc::sync_channel::<[f32; BLOCK]>(64);
                 let out = io::output(&dev, ring.clone(), gone.clone());
-                let inp = io::input(&dev, mic_tx, gone);
+                let inp = if dev.deaf { None } else { Some(io::input(&dev, mic_tx, gone)) };
                 let problem = match (&inp, &out) {
-                    (Err(e), _) => {
+                    (Some(Err(e)), _) => {
                         tracing::warn!("microfone: {e:#}");
                         Some("Não achei um microfone. Confira se está conectado e com permissão de uso.".into())
                     }
@@ -84,8 +86,8 @@ impl Voice {
                     let (r, m) = (ring.clone(), &mixer);
                     std::thread::Builder::new().name("nexus-mixer".into()).spawn_scoped(s, move || r.feed(rate, m, &heard_tx)).unwrap();
                     let (keep, spec) = match inp {
-                        Ok((k, rate, ch)) => (Some(k), (rate, ch)),
-                        Err(_) => (None, (RATE, 1)),
+                        Some(Ok((k, rate, ch))) => (Some(k), (rate, ch)),
+                        _ => (None, (RATE, 1)),
                     };
                     let (m, t, send) = (&mixer, &t, &send);
                     std::thread::Builder::new().name("nexus-mic".into()).spawn_scoped(s, move || mic::work(mic_rx, spec, heard_rx, t, m, send)).unwrap();

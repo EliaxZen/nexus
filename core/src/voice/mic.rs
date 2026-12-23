@@ -151,7 +151,6 @@ impl Talk {
     pub(super) fn quiet(&self) {
         self.level.store(0, Relaxed);
         self.on_air.store(false, Relaxed);
-        self.stop_test();
     }
     fn warn(&self, t: Trouble) {
         self.trouble.fetch_or(t as u8, Relaxed);

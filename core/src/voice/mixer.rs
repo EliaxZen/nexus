@@ -424,6 +424,14 @@ impl Mixer {
         shots.push(Shot { pcm, at: 0, gain, done });
     }
 
+    /// Corta os sons avulsos que ainda tocam.
+    pub fn hush(&self) {
+        self.shots.lock().unwrap().clear();
+    }
+    /// Nenhum som avulso tocando?
+    pub fn idle(&self) -> bool {
+        self.shots.lock().unwrap().is_empty()
+    }
     pub fn remove(&self, id: EndpointId) {
         self.tracks.lock().unwrap().retain(|(i, _), _| *i != id);
     }

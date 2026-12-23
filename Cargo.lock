@@ -4209,6 +4209,7 @@ dependencies = [
  "tracing",
  "tracing-android",
  "tracing-subscriber",
+ "windows",
  "winresource",
 ]
 

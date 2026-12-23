@@ -1,6 +1,6 @@
 import { Theme, Icons } from "theme.slint";
-import { Button, Kind, Hint, Label, Title, Icon, IconButton, Avatar, Brand } from "widgets.slint";
-import { App, Modal, Person } from "state.slint";
+import { Button, Kind, Hint, Label, Title, Icon, IconButton, Avatar, Brand, Slider } from "widgets.slint";
+import { App, Modal, Person, Sound } from "state.slint";
 
 component Control inherits Rectangle {
     in property <image> icon;
@@ -9,6 +9,8 @@ component Control inherits Rectangle {
     in property <bool> accent;
     in property <bool> danger;
     callback clicked <=> t.clicked;
+    // Segurar para falar.
+    out property <bool> pressed <=> t.pressed;
     property <color> fg: danger ? #ffffff : accent ? Theme.primary-text : active ? Theme.primary : Theme.text;
     height: 60px;
     border-radius: 10px;
@@ -30,6 +32,16 @@ component Control inherits Rectangle {
 component PersonRow inherits Rectangle {
     in property <Person> p;
     height: 52px;
+    border-radius: 8px;
+    background: open.has-hover ? Theme.surface-3 : transparent;
+    accessible-role: button;
+    accessible-label: p.me ? p.name : "Volume de " + p.name;
+    accessible-action-default => { open.clicked(); }
+    open := TouchArea {
+        enabled: !p.me;
+        mouse-cursor: p.me ? default : pointer;
+        clicked => { App.person-id = p.id; App.modal = Modal.person; }
+    }
     HorizontalLayout {
         spacing: 12px;
         VerticalLayout { alignment: center; Avatar { size: 38px; initials: p.initials; tone: p.tone; speaking: p.speaking; } }
@@ -37,13 +49,13 @@ component PersonRow inherits Rectangle {
             alignment: center;
             horizontal-stretch: 1;
             Label { text: p.name + (p.me ? " (você)" : ""); font-weight: 600; }
-            Hint { text: p.status; font-size: 12px; wrap: no-wrap; overflow: elide; }
+            Hint { text: p.silenced ? "Silenciado para você" : p.voice != 1 && !p.me ? p.status + " · " + round(p.voice * 100) + "%" : p.status; font-size: 12px; wrap: no-wrap; overflow: elide; }
         }
         if p.sharing && !p.me: VerticalLayout {
             alignment: center;
             Button { text: App.watching-id == p.id ? "Parar" : "Assistir"; clicked => { App.watch(App.watching-id == p.id ? "" : p.id); } }
         }
-        VerticalLayout { alignment: center; Icon { icon: p.muted ? Icons.mic-off : Icons.mic; tint: p.muted ? Theme.danger : Theme.muted; width: 17px; height: 17px; } }
+        VerticalLayout { alignment: center; Icon { icon: p.silenced ? Icons.volume-off : p.muted ? Icons.mic-off : Icons.mic; tint: p.muted || p.silenced ? Theme.danger : Theme.muted; width: 17px; height: 17px; } }
     }
 }
 
@@ -76,6 +88,7 @@ export component RoomPage inherits Rectangle {
     in property <bool> compact;
     in-out property <bool> expanded;
     property <bool> show-people: true;
+    property <bool> show-volume: false;
     background: Theme.bg;
 
     VerticalLayout {
@@ -132,6 +145,30 @@ export component RoomPage inherits Rectangle {
                             accessible-role: button;
                             accessible-label: root.expanded ? "Sair da tela cheia" : "Tela cheia";
                         }
+                        // Som da tela, também em tela cheia.
+                        Rectangle {
+                            x: parent.width - self.width - 62px; y: 10px;
+                            width: 44px; height: 44px; border-radius: 8px;
+                            background: root.show-volume ? Theme.primary : #101116cc;
+                            Icon { icon: Icons.volume; tint: root.show-volume ? Theme.primary-text : #ffffff; }
+                            TouchArea { clicked => { root.show-volume = !root.show-volume; } mouse-cursor: pointer; }
+                            accessible-role: button;
+                            accessible-label: "Som da tela";
+                            accessible-action-default => { root.show-volume = !root.show-volume; }
+                        }
+                        if root.show-volume: Rectangle {
+                            x: parent.width - self.width - 10px; y: 62px;
+                            width: min(280px, parent.width - 20px); height: 80px; border-radius: 10px;
+                            background: Theme.surface;
+                            border-width: 1px; border-color: Theme.border-strong;
+                            TouchArea { }
+                            VerticalLayout {
+                                padding: 14px; padding-top: 10px;
+                                for p in App.people: VerticalLayout {
+                                    if p.id == App.watching-id: Slider { title: "Som da tela"; value: p.screen; changed(v) => { App.set-person(p.id, p.voice, v, p.silenced); } }
+                                }
+                            }
+                        }
                         if !root.expanded || hover.has-hover: Rectangle {
                             x: 10px; y: 10px; height: 28px; width: m.preferred-width + 20px; border-radius: 7px;
                             background: #101116cc;
@@ -149,7 +186,13 @@ export component RoomPage inherits Rectangle {
                         spacing: 28px;
                         for p in App.people: VerticalLayout {
                             spacing: 10px;
-                            HorizontalLayout { alignment: center; Avatar { size: 92px; initials: p.initials; tone: p.tone; speaking: p.speaking; } }
+                            HorizontalLayout {
+                                alignment: center;
+                                Avatar {
+                                    size: 92px; initials: p.initials; tone: p.tone; speaking: p.speaking;
+                                    if !p.me: TouchArea { mouse-cursor: pointer; clicked => { App.person-id = p.id; App.modal = Modal.person; } }
+                                }
+                            }
                             Label { text: p.name; horizontal-alignment: center; font-weight: 600; max-width: 130px; }
                         }
                     }
@@ -176,10 +219,19 @@ export component RoomPage inherits Rectangle {
                 padding: 14px;
                 spacing: root.compact ? 6px : 10px;
                 property <length> w: root.compact ? (root.width - 28px - 4 * 6px) / 5 : 88px;
-                Control { width: w; icon: App.muted ? Icons.mic-off : Icons.mic; text: App.muted ? "Ativar mic" : "Microfone"; active: App.muted; clicked => { App.toggle-mute(); } }
+                property <bool> push: Sound.entry == 2 && !App.muted;
+                mic := Control {
+                    width: w;
+                    icon: App.muted ? Icons.mic-off : Icons.mic;
+                    text: App.muted ? "Ativar mic" : push ? (self.pressed ? "Falando…" : "Segure") : "Microfone";
+                    active: App.muted || (push && self.pressed);
+                    clicked => { if (!push) { App.toggle-mute(); } }
+                    changed pressed => { if (push) { Sound.talk(self.pressed); } }
+                }
                 Control { width: w; icon: App.deafened ? Icons.headphones-off : Icons.headphones; text: App.deafened ? "Ativar som" : "Som"; active: App.deafened; clicked => { App.toggle-deafen(); } }
                 Control { width: w; icon: App.sharing ? Icons.stop : Icons.share; text: App.sharing ? "Parar tela" : root.compact ? "Tela" : "Compartilhar"; accent: !App.sharing; active: App.sharing; clicked => { if (App.sharing) { App.stop-share(); } else { App.open-share(); } } }
-                Control { width: w; icon: root.compact ? Icons.link : Icons.users; text: root.compact ? "Convidar" : "Pessoas"; active: !root.compact && root.show-people; clicked => { if (root.compact) { App.modal = Modal.invite; } else { root.show-people = !root.show-people; } } }
+                if !root.compact: Control { width: w; icon: Icons.users; text: "Pessoas"; active: root.show-people; clicked => { root.show-people = !root.show-people; } }
+                Control { width: w; icon: Icons.sliders; text: "Ajustes"; clicked => { App.modal = Modal.sound; } }
                 Control { width: w; icon: Icons.phone-off; text: "Sair"; danger: true; clicked => { App.modal = Modal.leave; } }
             }
         }
