@@ -11,6 +11,11 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
+#define COBJMACROS
+#include <d3d11.h>
+#include <libavutil/hwcontext_d3d11va.h>
+#endif
 #ifdef __ANDROID__
 #include <libavcodec/jni.h>
 void nx_set_jvm(void *vm) { av_jni_set_java_vm(vm, NULL); }
@@ -50,7 +55,16 @@ static void put_err(char *out, int n, const char *what, int code) {
 static AVBufferRef *open_gpu(void) {
     AVBufferRef *d = NULL;
     if (av_hwdevice_ctx_create(&d, AV_HWDEVICE_TYPE_D3D11VA, NULL, NULL, 0) >= 0) return d;
-    return av_hwdevice_ctx_create(&d, AV_HWDEVICE_TYPE_D3D11VA, "0", NULL, 0) >= 0 ? d : NULL;
+    /* O FFmpeg só cria dispositivos com vídeo por hardware; este é criado aqui e entregue a ele. */
+    ID3D11Device *dev = NULL;
+    HRESULT hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_WARP, NULL, D3D11_CREATE_DEVICE_BGRA_SUPPORT, NULL, 0, D3D11_SDK_VERSION, &dev, NULL, NULL);
+    if (FAILED(hr)) return NULL;
+    d = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA);
+    if (!d) { ID3D11Device_Release(dev); return NULL; }
+    ((AVD3D11VADeviceContext *)((AVHWDeviceContext *)d->data)->hwctx)->device = dev; /* passa a ser do FFmpeg */
+    int r = av_hwdevice_ctx_init(d);
+    if (r < 0) { av_log(NULL, AV_LOG_ERROR, "video por software recusado (%d)\n", r); av_buffer_unref(&d); }
+    return d;
 }
 #endif
 
@@ -86,7 +100,7 @@ NxEnc *nx_enc_open(const char *filter, const char *codec, const char *opts, int6
 #ifdef _WIN32
     if (!strncmp(filter, "gfxcapture", 10)) {
         AVBufferRef *gpu = open_gpu();
-        if (!gpu) { put_err(err, errn, "placa de video", 0); goto fail; }
+        if (!gpu) { put_err(err, errn, "placa de video", AVERROR(ENODEV)); goto fail; }
         for (unsigned i = 0; i < e->graph->nb_filters; i++)
             if (e->graph->filters[i]->filter->flags & AVFILTER_FLAG_HWDEVICE)
                 e->graph->filters[i]->hw_device_ctx = av_buffer_ref(gpu);

@@ -32,7 +32,16 @@ if (-not ($v.CompanyName -and $v.FileVersion -and $v.LegalCopyright)) { $failed 
 $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
 $s = Get-MpComputerStatus -ErrorAction SilentlyContinue
 Say "Defender: serviço $($s.AMServiceEnabled), tempo real $($s.RealTimeProtectionEnabled), assinaturas $($s.AntivirusSignatureVersion)"
-foreach ($f in (Resolve-Path $Installer).Path, $exe) {
+# As versões publicadas também: uma atualização do Defender pode passar a acusar um arquivo antigo.
+$files = @((Resolve-Path $Installer).Path, $exe)
+try {
+    foreach ($r in Invoke-RestMethod 'https://api.github.com/repos/EliaxZen/nexus/releases?per_page=5') {
+        $f = Join-Path $env:RUNNER_TEMP "publicado-$($r.tag_name).exe"
+        Invoke-WebRequest ($r.assets | Where-Object name -EQ 'NEXUS-Windows.exe').browser_download_url -OutFile $f
+        $files += $f
+    }
+} catch { Say "Não baixei as versões publicadas: $_" }
+foreach ($f in $files) {
     $r = & $mp -Scan -ScanType 3 -File $f -DisableRemediation 2>&1 | Out-String
     Say "Defender em $(Split-Path $f -Leaf): código $LASTEXITCODE. $($r.Trim() -replace '\s+', ' ')"
     if ($LASTEXITCODE -eq 2 -and $r -match 'found [1-9]|Threat') { Write-Output "::warning::O Defender acusou $(Split-Path $f -Leaf)" }

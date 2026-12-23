@@ -20,6 +20,10 @@ Get-FileHash "$env:LOCALAPPDATA\Programs\NEXUS\nexus.exe", "$env:USERPROFILE\Dow
 
 O segundo tem que bater com a tabela. O primeiro é o programa de dentro do instalador; o valor aparece no teste em Windows do CI (`teste-windows`).
 
+### O que o Defender diz hoje
+
+Em 23/12/2026, com as assinaturas 1.467.141.0, a verificação sob demanda num Windows Server 2025 não encontrou ameaça no pacote novo, nem no instalador nem no `nexus.exe`. Ela **não** é igual à do seu PC: lá a proteção em tempo real também consulta a nuvem e observa o que o programa faz ao rodar, e é daí que costuma vir um `!ml`.
+
 ## O que o projeto faz
 
 - Dados de versão completos e manifesto no `.exe`, sem pedir administrador.
