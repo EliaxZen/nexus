@@ -118,6 +118,10 @@ export component SettingsPage inherits Flickable {
                 spacing: 8px;
                 Button { text: "Sincronizar"; enabled: !App.account-busy; clicked => { App.sync-now(); } }
                 Button { text: "Sair"; enabled: !App.account-busy; clicked => { App.sign-out(); } }
+                if !root.compact: Button { text: "Apagar da conta"; kind: Kind.ghost; enabled: !App.account-busy; clicked => { App.modal = Modal.account; } }
+            }
+            if App.account-on && root.compact: HorizontalLayout {
+                alignment: start;
                 Button { text: "Apagar da conta"; kind: Kind.ghost; enabled: !App.account-busy; clicked => { App.modal = Modal.account; } }
             }
             if App.account-status != "": Hint { text: App.account-status; }

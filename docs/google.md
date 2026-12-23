@@ -13,7 +13,7 @@ O login é opcional e serve só para levar perfil e preferências de um aparelho
 
 Em [Google Auth Platform](https://console.cloud.google.com/auth/overview):
 
-1. **Branding:** nome `NEXUS`, seu e-mail de suporte, página inicial `https://eliaxzen.github.io/nexus/` e política de privacidade `https://eliaxzen.github.io/nexus/privacidade.html`. Não envie logotipo: ele exige verificação da marca.
+1. **Branding:** nome `NEXUS`, seu e-mail de suporte, página inicial `https://eliaxzen.github.io/nexus/` e política de privacidade `https://eliaxzen.github.io/nexus/privacidade.html` (ela só abre depois que esta etapa chegar à `main`). Não envie logotipo: ele exige verificação da marca.
 2. **Público-alvo (Audience):** escolha **Externo** e depois clique em **Publicar app**. Em "Teste", só entram 100 pessoas cadastradas à mão e o login vence a cada 7 dias.
 3. **Acesso a dados (Data access):** adicione só `https://www.googleapis.com/auth/drive.appdata`. Ele aparece como **não sensível**, por isso a [verificação do app não é obrigatória](https://support.google.com/cloud/answer/13463073). Sem a verificação da marca, a tela do Google pode não mostrar o nome do app.
 
@@ -41,7 +41,15 @@ Em Settings > Secrets and variables > Actions:
 - **Variables:** `NEXUS_GOOGLE_ID` com o ID do cliente de computador (termina em `.apps.googleusercontent.com`);
 - **Secrets:** `NEXUS_GOOGLE_SECRET` com a chave secreta dele.
 
-A partir daí, todo pacote sai com o login. Não coloque nenhum dos dois no código.
+Falta também entregar os dois ao pacote. Em `.github/workflows/pacotes.yml`, logo abaixo da linha `permissions`:
+
+```yaml
+env:
+  NEXUS_GOOGLE_ID: ${{ vars.NEXUS_GOOGLE_ID }}
+  NEXUS_GOOGLE_SECRET: ${{ secrets.NEXUS_GOOGLE_SECRET }}
+```
+
+Com isso, todo pacote sai com o login. Não coloque nenhum dos dois no código.
 
 **A chave secreta vai dentro do programa e dá para extrair.** O Google [trata apps de computador como públicos](https://developers.google.com/identity/protocols/oauth2/native-app) e diz que ela não protege nada; quem protege é o PKCE. Ela não dá acesso aos dados de ninguém nem à sua conta. A documentação a lista como opcional; se o login funcionar sem ela, dá para apagar o segredo.
 

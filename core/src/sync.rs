@@ -3,6 +3,7 @@
 use crate::proto::Card;
 use crate::share::Quality;
 use crate::store::{Recent, Sound, Store};
+use crate::voice::Speak;
 use crate::{photo, proto::Profile};
 use anyhow::{Context, Result, bail, ensure};
 use data_encoding::{BASE64, BASE64URL_NOPAD};
@@ -327,8 +328,7 @@ impl Prefs {
     fn of(st: &Store) -> Option<Self> {
         let d = &st.data;
         let mut sound = d.sound.clone();
-        // Por onde o som sai é de cada aparelho.
-        sound.route = 0;
+        local_sound(&mut sound, 0, Speak::default());
         Some(Self {
             v: VERSION,
             profile: d.profile.clone()?,
@@ -349,11 +349,10 @@ impl Prefs {
             self.photo.clear();
         }
         let s = &mut self.sound;
-        s.route = 0;
-        for v in [&mut s.speak.volume, &mut s.listen.volume, &mut s.chime_volume, &mut s.reaction_volume] {
+        local_sound(s, 0, Speak::default());
+        for v in [&mut s.listen.volume, &mut s.chime_volume, &mut s.reaction_volume] {
             *v = v.clamp(0.0, 2.0);
         }
-        s.speak.gate = s.speak.gate.map(|g| g.clamp(-90.0, 0.0));
         s.listen.duck = s.listen.duck.min(3);
         self.quality.fps = self.quality.fps.min(1000);
         self.quality.mbps = self.quality.mbps.clamp(1, 300);
@@ -362,14 +361,21 @@ impl Prefs {
     fn put(self, st: &mut Store) -> Result<()> {
         st.set_photo(&BASE64.decode(self.photo.as_bytes()).unwrap_or_default())?;
         let d = &mut st.data;
-        let route = d.sound.route;
+        let (route, speak) = (d.sound.route, d.sound.speak);
         d.profile = Some(self.profile);
         d.status = self.status;
         (d.light, d.still, d.chat_alerts) = (self.light, self.still, self.chat_alerts);
-        d.sound = Sound { route, ..self.sound };
+        d.sound = self.sound;
+        local_sound(&mut d.sound, route, speak);
         d.quality = self.quality;
         Ok(())
     }
+}
+
+/// O microfone e a saída são de cada aparelho: sem cancelar o eco, o que serve no fone do PC incomoda a sala no alto-falante do celular.
+fn local_sound(s: &mut Sound, route: i32, speak: Speak) {
+    s.route = route;
+    s.speak = speak;
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -447,7 +453,7 @@ impl Account {
 /// Falta enviar alguma coisa? Não usa a rede.
 pub fn pending(st: &Store) -> bool {
     let a = &st.data.account;
-    a.on && (Prefs::of(st).is_some_and(|p| hash(&p) != a.prefs_base) || a.rooms && hash(&Rooms::of(st)) != a.rooms_base)
+    a.on && (Prefs::of(st).is_some_and(|p| hash(&p) != a.prefs_base) || a.rooms && (!st.data.keep_recent || hash(&Rooms::of(st)) != a.rooms_base))
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -491,6 +497,15 @@ pub fn run(d: &Drive, store: &Mutex<Store>) -> Result<Done> {
     st.save();
     if !st.data.account.rooms {
         return Ok(done);
+    }
+    if !st.data.keep_recent {
+        // Quem não guarda salas aqui também não as deixa na conta, e a lista vazia daqui não apaga a dos outros aparelhos.
+        drop(st);
+        files.iter().filter(|f| f.name == ROOMS).try_for_each(|f| d.delete(&f.id))?;
+        let mut st = store.lock().unwrap();
+        st.data.account.set_rooms(false);
+        st.save();
+        return Ok(Done { rooms: true, ..done });
     }
 
     let (mine, base) = (Rooms::of(&st), st.data.account.rooms_base.clone());
@@ -721,6 +736,8 @@ mod tests {
         a.edit(|s| {
             s.set_photo(&jpg).unwrap();
             s.data.sound.route = 2;
+            s.data.sound.speak.echo = false;
+            s.data.sound.chime_volume = 0.3;
             s.data.light = true;
         });
         assert!(a.edit(|s| pending(s)));
@@ -730,6 +747,9 @@ mod tests {
         b.edit(|s| s.data.sound.route = 1);
         assert!(b.run(ends()).unwrap().prefs);
         assert_eq!((b.name(), b.edit(|s| (s.photo() == jpg, s.data.light, s.data.sound.route))), ("Ana".into(), (true, true, 1)));
+        // O microfone de um não muda o do outro.
+        assert_eq!(b.edit(|s| (s.data.sound.speak.echo, s.data.sound.chime_volume)), (true, 0.3));
+        assert!(!a.edit(|s| s.data.sound.speak.echo));
         assert_eq!(b.run(ends()).unwrap(), Done::default());
         // Mudou num, chega no outro.
         b.edit(|s| s.data.status = "Estudando".into());
@@ -798,6 +818,30 @@ mod tests {
         b.edit(|s| s.data.recent = vec![room(3, 1)]);
         b.run(ends()).unwrap();
         assert!(!b.edit(|s| s.data.account.rooms) && cloud.lock().unwrap().text(ROOMS).is_empty());
+    }
+
+    #[test]
+    fn deixar_de_guardar_salas_nao_apaga_as_do_outro_aparelho() {
+        let (cloud, ends) = google();
+        let (a, b) = (dev("Ana"), dev("Ana"));
+        a.edit(|s| {
+            s.data.recent = vec![room(1, 5)];
+            s.data.account.set_rooms(true);
+        });
+        b.edit(|s| s.data.account.set_rooms(true));
+        a.run(ends()).unwrap();
+        b.run(ends()).unwrap();
+        // Sem internet na hora de desligar: a opção da conta ficou ligada.
+        a.edit(|s| {
+            s.data.keep_recent = false;
+            s.data.recent.clear();
+        });
+        assert!(a.edit(|s| pending(s)));
+        a.run(ends()).unwrap();
+        b.run(ends()).unwrap();
+        assert!(cloud.lock().unwrap().text(ROOMS).is_empty() && !a.edit(|s| s.data.account.rooms || pending(s)));
+        assert!(a.edit(|s| s.data.recent.is_empty()));
+        assert_eq!(b.edit(|s| s.data.recent.len()), 1);
     }
 
     #[test]
