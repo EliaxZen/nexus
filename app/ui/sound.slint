@@ -1,0 +1,163 @@
+import { Theme, Icons } from "theme.slint";
+import { Button, Kind, Hint, Label, Icon, IconButton, Toggle, Choice, Slider, Meter, Avatar, Dialog } from "widgets.slint";
+import { App, Modal, Sound, Person } from "state.slint";
+
+component Tested inherits HorizontalLayout {
+    spacing: 8px;
+    alignment: start;
+    Button {
+        text: Sound.test == 1 ? "Gravando… fale" : Sound.test == 2 ? "Parar" : "Testar microfone";
+        icon: Sound.test == 0 ? Icons.mic : Icons.stop;
+        clicked => { Sound.toggle-test(); }
+    }
+    Button { text: "Testar som"; icon: Icons.volume; clicked => { Sound.sample(); } }
+}
+
+component KeyRow inherits HorizontalLayout {
+    in property <int> index;
+    in property <string> title;
+    spacing: 8px;
+    Label { text: root.title; font-weight: 550; vertical-alignment: center; horizontal-stretch: 1; }
+    Button {
+        text: Sound.capturing == root.index ? "Aperte a tecla…" : Sound.keys[root.index] == "" ? "Definir" : Sound.keys[root.index];
+        kind: Sound.capturing == root.index ? Kind.primary : Kind.secondary;
+        clicked => { Sound.capture-key(root.index); }
+    }
+    if Sound.keys[root.index] != "": IconButton { icon: Icons.x; label: "Tirar atalho"; clicked => { Sound.clear-key(root.index); } }
+}
+
+component Volumes inherits VerticalLayout {
+    spacing: 16px;
+    if App.mobile && Sound.routes.length > 1: Choice { title: "Onde tocar"; options: Sound.routes; columns: 2; current <=> Sound.route; chosen => { Sound.route-changed(); } }
+    Slider { title: "Volume geral"; icon: Icons.volume; value: Sound.volume; changed(v) => { Sound.volume = v; Sound.changed(); } }
+    Slider { title: "Seu microfone"; icon: Icons.mic; value: Sound.mic; changed(v) => { Sound.mic = v; Sound.changed(); } }
+    Meter { level: Sound.level; }
+    for p in App.people: VerticalLayout {
+        spacing: 16px;
+        if !p.me: Slider {
+            title: p.name + (p.silenced ? " (silenciado)" : "");
+            icon: p.silenced ? Icons.volume-off : Icons.user;
+            value: p.voice;
+            changed(v) => { App.set-person(p.id, v, p.screen, false); }
+        }
+        if !p.me && p.sharing: Slider { title: "Som da tela de " + p.name; icon: Icons.monitor; value: p.screen; changed(v) => { App.set-person(p.id, p.voice, v, p.silenced); } }
+    }
+    Slider { title: "Avisos"; icon: Icons.bell; maximum: 1; normal: 0.7; value: Sound.alerts; changed(v) => { Sound.alerts = v; Sound.changed(); } }
+    Toggle { title: "Igualar as vozes"; hint: "Quem fala baixo sobe, quem fala alto desce."; checked <=> Sound.even; changed => { Sound.changed(); } }
+    Choice { title: "Quando alguém fala, abaixar o som da tela"; options: ["Não", "Pouco", "Médio", "Muito"]; current <=> Sound.duck; chosen => { Sound.changed(); } }
+}
+
+component Microphone inherits VerticalLayout {
+    in property <bool> compact;
+    spacing: 16px;
+    if !App.mobile: Choice { title: "Microfone"; options: Sound.inputs; columns: 1; current <=> Sound.input; chosen => { Sound.devices-changed(); } }
+    VerticalLayout {
+        spacing: 8px;
+        Label { text: "Sua voz agora"; font-weight: 550; }
+        Meter { level: Sound.level; mark: Sound.entry == 1 && !Sound.gate-auto ? (Sound.gate + 60) / 60 : -1; }
+        Hint { text: "O teste grava 4 segundos e toca de volta como os outros ouvem. Ninguém da sala escuta."; }
+    }
+    Tested { }
+    Choice { title: "Limpar o ruído"; options: ["Não", "Leve", "Só a voz"]; current <=> Sound.clean; chosen => { Sound.changed(); } }
+    Hint { text: Sound.clean == 2 ? "Tira teclado, ventilador e TV ao fundo. Se for cantar ou tocar, use o som original." : Sound.clean == 1 ? "Baixa só ruído constante, como ventilador." : "Tudo que o microfone pega vai para a conversa."; }
+    Choice { title: "Quando enviar sua voz"; options: ["Sempre", "Ao falar", "Ao apertar"]; current <=> Sound.entry; chosen => { Sound.changed(); } }
+    if Sound.entry == 1: Toggle { title: "Sensibilidade automática"; hint: "O app reconhece o que é voz."; checked <=> Sound.gate-auto; changed => { Sound.changed(); } }
+    if Sound.entry == 1 && !Sound.gate-auto: Slider {
+        title: "Só enviar acima de"; minimum: -60; maximum: 0; normal: -40; value: Sound.gate; label: round(Sound.gate) + " dB";
+        changed(v) => { Sound.gate = v; Sound.changed(); }
+    }
+    if Sound.entry == 2: Hint { text: App.mobile ? "Na sala, segure o botão do microfone para falar." : Sound.keys[2] != "" ? "Segure " + Sound.keys[2] + " para falar, mesmo com o app em segundo plano." : "Na sala, segure o botão do microfone" + (Sound.hotkeys ? ", ou defina uma tecla em Avisos e atalhos." : "."); }
+    Choice {
+        title: "Filtro de voz";
+        options: ["Natural", "Encorpada", "Clara", "Rádio", "Grave", "Aguda", "Robô", "Caverna"];
+        columns: root.compact ? 2 : 4;
+        current <=> Sound.filter;
+        chosen => { Sound.changed(); }
+    }
+    Choice { title: "Qualidade da voz"; options: ["Economia", "Normal", "Alta"]; current <=> Sound.quality; chosen => { Sound.changed(); } }
+    Toggle { title: "Volume automático"; hint: "Deixa sua voz numa altura boa, perto ou longe do microfone."; checked <=> Sound.auto; changed => { Sound.changed(); } }
+    Toggle { title: "Cancelar eco"; hint: "Desligue só se usar fone."; checked <=> Sound.echo; changed => { Sound.changed(); } }
+    Toggle { title: "Som original"; hint: "Para instrumentos e música: estéreo, sem limpeza nem filtro. Use fone."; checked <=> Sound.original; changed => { Sound.changed(); } }
+}
+
+component Listening inherits VerticalLayout {
+    in property <bool> compact;
+    spacing: 16px;
+    if !App.mobile: Choice { title: "Saída de som"; options: Sound.outputs; columns: 1; current <=> Sound.output; chosen => { Sound.devices-changed(); } }
+    Choice { title: "Equalizador"; options: ["Natural", "Mais graves", "Voz clara", "Noturno"]; columns: root.compact ? 2 : 4; current <=> Sound.tone; chosen => { Sound.changed(); } }
+    if Sound.tone == 3: Hint { text: "Aproxima os sons altos dos baixos: bom para filme à noite."; }
+    Choice { title: "Rede instável"; options: ["Automático", "Menos atraso", "Menos cortes"]; current <=> Sound.delay; chosen => { Sound.changed(); } }
+    Toggle { title: "Som espacial"; hint: "Com três ou mais na sala, cada voz vem de um lado. Melhor com fone."; checked <=> Sound.spatial; changed => { Sound.changed(); } }
+    Toggle { title: "Áudio mono"; hint: "O mesmo som nos dois ouvidos."; checked <=> Sound.mono; changed => { Sound.changed(); } }
+}
+
+component Alerts inherits VerticalLayout {
+    in property <bool> compact;
+    spacing: 16px;
+    Toggle { title: "Avisos sonoros"; hint: "Quem entra, quem sai, microfone e transmissão."; checked <=> Sound.chimes; changed => { Sound.changed(); } }
+    if Sound.chimes: Choice { title: "Som dos avisos"; options: ["Suave", "Sino", "Madeira", "Videogame"]; columns: root.compact ? 2 : 4; current <=> Sound.theme; chosen => { Sound.changed(); Sound.sample(); } }
+    Toggle { title: "Entrar com o microfone desligado"; checked <=> Sound.enter-muted; changed => { Sound.changed(); } }
+    Toggle { title: "Avisar se eu falar com o microfone desligado"; checked <=> Sound.warn-muted; changed => { Sound.changed(); } }
+    if Sound.hotkeys: VerticalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            spacing: 4px;
+            Label { text: "Atalhos do teclado"; font-weight: 650; }
+            Hint { text: "Funcionam com o app em segundo plano, durante a chamada. Vale também botão lateral do mouse."; }
+        }
+        KeyRow { index: 0; title: "Microfone"; }
+        KeyRow { index: 1; title: "Som"; }
+        KeyRow { index: 2; title: "Segurar para falar"; }
+    }
+    if !App.mobile: Hint { text: "Com a janela do NEXUS em foco: Ctrl+M liga e desliga o microfone, Ctrl+D o som."; }
+}
+
+export component SoundPanel inherits VerticalLayout {
+    in property <bool> compact;
+    in-out property <int> tab;
+    spacing: 20px;
+    Choice { options: ["Volumes", "Microfone", "Escuta", root.compact ? "Avisos" : "Avisos e atalhos"]; columns: root.compact ? 2 : 4; current <=> root.tab; }
+    if root.tab == 0: Volumes { }
+    if root.tab == 1: Microphone { compact: root.compact; }
+    if root.tab == 2: Listening { compact: root.compact; }
+    if root.tab == 3: Alerts { compact: root.compact; }
+}
+
+export component SoundDialogs inherits Rectangle {
+    in property <bool> compact;
+    if App.modal == Modal.sound: Dialog {
+        title: "Som";
+        subtitle: "Muda na hora, sem cortar a conversa.";
+        close => { App.modal = Modal.none; }
+        SoundPanel { compact: root.compact; }
+    }
+    if App.modal == Modal.person: Dialog {
+        title: "Volume";
+        subtitle: "Só muda para você. Fica guardado para as próximas conversas.";
+        close => { App.modal = Modal.none; }
+        for p in App.people: VerticalLayout {
+            if p.id == App.person-id && !p.me: VerticalLayout {
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 14px;
+                    VerticalLayout { alignment: center; Avatar { size: 52px; initials: p.initials; tone: p.tone; speaking: p.speaking; } }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+                        Label { text: p.name; font-weight: 650; font-size: 17px; }
+                        Hint { text: p.link != "" ? p.link : p.status; }
+                    }
+                }
+                Slider { title: "Voz"; icon: p.silenced ? Icons.volume-off : Icons.mic; value: p.voice; changed(v) => { App.set-person(p.id, v, p.screen, false); } }
+                Slider { title: "Som da tela"; icon: Icons.monitor; value: p.screen; changed(v) => { App.set-person(p.id, p.voice, v, p.silenced); } }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    if p.voice != 1 || p.screen != 1: Button { text: "Voltar ao normal"; clicked => { App.set-person(p.id, 1, 1, p.silenced); } }
+                    Button { text: p.silenced ? "Voltar a ouvir" : "Silenciar para mim"; icon: p.silenced ? Icons.volume : Icons.volume-off; clicked => { App.set-person(p.id, p.voice, p.screen, !p.silenced); } }
+                }
+            }
+        }
+    }
+}

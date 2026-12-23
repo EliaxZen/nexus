@@ -11,5 +11,8 @@ object Native {
     @JvmStatic external fun encoded(data: ByteArray, key: Boolean, ptsUs: Long)
     @JvmStatic external fun needsKey(): Boolean
     @JvmStatic external fun viewers(): Int
+    /** 1 microfone, 2 som, 3 sair, 4 e 5 ligação telefônica começou e terminou. */
+    @JvmStatic external fun action(what: Int)
+    @JvmStatic external fun innerSound(stereo: ShortArray, count: Int)
     @JvmStatic external fun rate(first: Boolean): Int
 }

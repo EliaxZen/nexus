@@ -23,6 +23,8 @@ pub struct Source {
     pub width: u32,
     pub height: u32,
     pub hz: u32,
+    /// Programa dono da janela, para transmitir só o som dele.
+    pub process: Option<u32>,
 }
 
 /// Parte do monitor a transmitir.
@@ -225,7 +227,7 @@ pub fn sources() -> Vec<Source> {
     if cfg!(target_os = "android") {
         return vec![];
     }
-    vec![Source { target: Target::Test, title: "Imagem de teste".into(), width: 1920, height: 1080, hz: 60 }]
+    vec![Source { target: Target::Test, title: "Imagem de teste".into(), width: 1920, height: 1080, hz: 60, process: None }]
 }
 
 #[cfg(windows)]
@@ -267,6 +269,7 @@ mod win {
             width: d.dmPelsWidth,
             height: d.dmPelsHeight,
             hz: d.dmDisplayFrequency,
+            process: None,
         });
         true.into()
     }
@@ -291,7 +294,11 @@ mod win {
                 return true.into();
             }
             let hz = mode(&info(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)).szDevice).dmDisplayFrequency;
-            out.push(Source { target: Target::Window(w.0 as u64), title: wide(&t), width, height, hz });
+            // Apps da loja ficam dentro de uma moldura do Windows; o som é de outro processo, que não dá para saber.
+            let mut class = [0u16; 64];
+            GetClassNameW(w, &mut class);
+            let process = (wide(&class) != "ApplicationFrameWindow").then_some(pid);
+            out.push(Source { target: Target::Window(w.0 as u64), title: wide(&t), width, height, hz, process });
         }
         true.into()
     }
@@ -309,7 +316,7 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const SRC: Source = Source { target: Target::Monitor(77), title: String::new(), width: 3440, height: 1440, hz: 120 };
+    const SRC: Source = Source { target: Target::Monitor(77), title: String::new(), width: 3440, height: 1440, hz: 120, process: None };
 
     #[test]
     fn centro_do_ultrawide_vira_16_9() {

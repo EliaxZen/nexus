@@ -1,6 +1,6 @@
 //! Liga os botões da tela ao núcleo. Tudo que demora roda no tokio; a tela só é mexida na thread dela.
 use crate::view::Screen;
-use crate::{App, MainWindow, Modal, Page, Person, RecentRoom, SourceItem, Theme, platform};
+use crate::{App, MainWindow, Modal, Page, Person, RecentRoom, Sound, SourceItem, Theme, platform};
 use iroh::EndpointId;
 use nexus_core::capture::{self, Area, Sharing, Source};
 use nexus_core::invite::Invite;
@@ -10,12 +10,12 @@ use nexus_core::share::{FPS, Mode, Plan, Quality, Resolution};
 use nexus_core::store::{Recent, Store};
 use nexus_core::update::{self, Update};
 use nexus_core::video::Codec;
-use nexus_core::voice::{self, Mixer, SystemAudio, Voice};
+use nexus_core::voice::{self, Chime, Mixer, SystemAudio, Talk, Voice};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -34,16 +34,23 @@ struct Call {
     system: Option<SystemAudio>,
 }
 
-struct Shared {
-    ui: Weak<MainWindow>,
+pub struct Shared {
+    pub ui: Weak<MainWindow>,
     rt: tokio::runtime::Runtime,
     dir: PathBuf,
-    store: Mutex<Store>,
+    pub store: Mutex<Store>,
     node: tokio::sync::OnceCell<Node>,
     call: Mutex<Call>,
     voice: Mutex<Option<Voice>>,
-    mixer: Arc<Mixer>,
-    muted: Arc<AtomicBool>,
+    pub mixer: Arc<Mixer>,
+    pub talk: Arc<Talk>,
+    /// Linhas da lista de pessoas; mudam no lugar para não interromper quem arrasta um volume.
+    people: Mutex<Vec<Person>>,
+    heard: Mutex<BTreeMap<EndpointId, voice::mixer::Heard>>,
+    pub devices: Mutex<(Vec<String>, Vec<String>)>,
+    pub routes: Mutex<Vec<i32>>,
+    /// Ligação telefônica em curso: (microfone, som) como estavam antes dela.
+    phone: Mutex<Option<(bool, bool)>>,
     screen: Arc<Screen>,
     sources: Mutex<Vec<Source>>,
     update: Mutex<Option<Update>>,
@@ -74,7 +81,7 @@ fn ago(t: u64) -> String {
         m => format!("Há {} dias", m / 1440),
     }
 }
-fn list<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+pub fn list<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(v))
 }
 
@@ -92,7 +99,12 @@ impl Control {
             voice: Default::default(),
             screen: Screen::new(ui.as_weak(), mixer.clone()),
             mixer,
-            muted: Default::default(),
+            talk: Default::default(),
+            people: Default::default(),
+            heard: Default::default(),
+            devices: Default::default(),
+            routes: Default::default(),
+            phone: Default::default(),
             sources: Default::default(),
             update: Default::default(),
             waiting: Default::default(),
@@ -111,15 +123,18 @@ impl Control {
             }
         });
         s.show_settings(ui);
+        s.show_sound(&ui.global::<Sound>());
         s.bind(ui);
+        s.bind_sound(ui);
+        s.listen_platform();
         if let Some(l) = link {
             s.join(l);
         }
 
         let mut timers = vec![];
-        let (a, mut last) = (s.clone(), vec![]);
+        let a = s.clone();
         let t = Timer::default();
-        t.start(TimerMode::Repeated, Duration::from_millis(150), move || {
+        t.start(TimerMode::Repeated, Duration::from_millis(75), move || {
             while let Ok(l) = links.try_recv() {
                 if l == platform::MIC_READY {
                     a.start_voice();
@@ -132,11 +147,15 @@ impl Control {
                     a.join(l);
                 }
             }
-            a.refresh_people(&mut last);
+            a.refresh_people();
+            a.tick_sound();
         });
         timers.push(t);
         let (a, t) = (s.clone(), Timer::default());
-        t.start(TimerMode::Repeated, Duration::from_secs(1), move || a.refresh_metrics());
+        t.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+            a.refresh_metrics();
+            a.check_sound();
+        });
         timers.push(t);
         let a = s.clone();
         s.rt.spawn(async move {
@@ -151,6 +170,7 @@ impl Control {
 
     pub fn shutdown(&self) {
         self.s.leave();
+        self.s.store.lock().unwrap().flush();
         if let Some(n) = self.s.node.get() {
             // Dá tempo do "saí" chegar aos outros.
             self.s.rt.block_on(async { tokio::time::timeout(Duration::from_millis(800), n.close()).await.ok() });
@@ -163,18 +183,18 @@ impl Shared {
         let key = self.store.lock().unwrap().key();
         self.node.get_or_try_init(|| Node::start(key)).await
     }
-    fn room(&self) -> Option<Room> {
+    pub fn room(&self) -> Option<Room> {
         self.call.lock().unwrap().room.clone()
     }
     fn profile(&self) -> Profile {
         self.store.lock().unwrap().data.profile.clone().unwrap_or(Profile { name: "Sem nome".into(), color: 0 })
     }
     /// Executa na thread da tela.
-    fn ui(self: &Arc<Self>, f: impl FnOnce(&Arc<Self>, App) + Send + 'static) {
+    pub fn ui(self: &Arc<Self>, f: impl FnOnce(&Arc<Self>, App) + Send + 'static) {
         let s = self.clone();
         self.ui.upgrade_in_event_loop(move |u| f(&s, u.global::<App>())).ok();
     }
-    fn toast(self: &Arc<Self>, text: impl Into<String>, error: bool) {
+    pub fn toast(self: &Arc<Self>, text: impl Into<String>, error: bool) {
         let text: String = text.into();
         self.ui(move |s, a| {
             let t = SharedString::from(text);
@@ -209,21 +229,10 @@ impl Shared {
         a.set_mode(Mode::ALL.iter().position(|m| *m == q.mode).unwrap_or(0) as i32);
         a.set_mbps(q.mbps as f32);
         a.set_share_audio(q.audio);
-        a.set_noise(d.noise);
+        a.set_own_audio(q.own_audio);
+        a.set_rich_audio(q.rich_audio);
+        a.set_can_share_audio(platform::inner_sound());
     }
-    fn show_devices(&self, a: &App, (mut i, mut o): (Vec<String>, Vec<String>)) {
-        let st = self.store.lock().unwrap();
-        for v in [&mut i, &mut o] {
-            v.dedup();
-            v.insert(0, "Padrão do sistema".into());
-        }
-        let at = |v: &[String], n: &str| if n.is_empty() { 0 } else { v.iter().position(|x| x == n).unwrap_or(0) as i32 };
-        a.set_input(at(&i, &st.data.input));
-        a.set_output(at(&o, &st.data.output));
-        a.set_inputs(list(i.into_iter().map(Into::into).collect()));
-        a.set_outputs(list(o.into_iter().map(Into::into).collect()));
-    }
-
     fn bind(self: &Arc<Self>, ui: &MainWindow) {
         let a = ui.global::<App>();
         macro_rules! on {
@@ -278,8 +287,8 @@ impl Shared {
             a.set_modal(Modal::None);
             a.set_page(Page::Home);
         });
-        on!(on_toggle_mute, |s, a| s.set_audio(!s.muted.load(Relaxed), s.mixer.deafened.load(Relaxed)));
-        on!(on_toggle_deafen, |s, a| s.set_audio(s.muted.load(Relaxed), !s.mixer.deafened.load(Relaxed)));
+        on!(on_toggle_mute, |s, a| s.toggle_mute());
+        on!(on_toggle_deafen, |s, a| s.toggle_deafen());
         on!(on_open_share, |s, a| {
             let v = capture::sources();
             a.set_sources(list(
@@ -316,18 +325,6 @@ impl Shared {
             }
         });
         on!(on_send_invite, |s, a| platform::send(&a.get_invite_link()));
-        on!(on_audio_changed, |s, a| {
-            let pick = |m: ModelRc<SharedString>, i: i32| if i <= 0 { String::new() } else { m.row_data(i as usize).unwrap_or_default().into() };
-            let mut st = s.store.lock().unwrap();
-            st.data.input = pick(a.get_inputs(), a.get_input());
-            st.data.output = pick(a.get_outputs(), a.get_output());
-            st.data.noise = a.get_noise();
-            st.save();
-            drop(st);
-            if s.room().is_some() {
-                s.start_voice();
-            }
-        });
         on!(on_check_update, |s, a| s.look_for_update(true));
         on!(on_install_update, |s, a| s.install_update());
         on!(on_skip_update, |s, a| {
@@ -338,12 +335,7 @@ impl Shared {
         });
         on!(on_pasted, |s, a| SharedString::from(platform::paste()));
 
-        // Listar aparelhos de som pode demorar: fora da thread da tela.
-        let s = self.clone();
-        std::thread::spawn(move || {
-            let d = voice::devices();
-            s.ui(move |s, a| s.show_devices(&a, d));
-        });
+        self.look_for_devices();
     }
 
     // ---- sala ----
@@ -412,21 +404,26 @@ impl Shared {
     }
 
     fn entered(self: &Arc<Self>, room: Room, mut rx: tokio::sync::mpsc::UnboundedReceiver<Event>) {
-        self.muted.store(false, Relaxed);
+        let muted = self.store.lock().unwrap().data.sound.enter_muted;
+        self.talk.muted.store(muted, Relaxed);
         self.mixer.deafened.store(false, Relaxed);
         *self.call.lock().unwrap() = Call { room: Some(room.clone()), ..Default::default() };
         self.remember();
+        if muted {
+            room.set_audio(true, false);
+        }
         if platform::in_call(true) {
             self.start_voice();
         }
         self.ui(move |s, a| {
             a.set_busy("".into());
             a.set_modal(Modal::None);
-            a.set_muted(false);
+            a.set_muted(muted);
             a.set_deafened(false);
             a.set_sharing(false);
             s.refresh_room(&a);
             a.set_page(Page::Room);
+            s.show_call();
         });
         let s = self.clone();
         self.rt.spawn(async move {
@@ -450,6 +447,7 @@ impl Shared {
                 self.remember();
                 if new {
                     self.toast(format!("{name} entrou"), false);
+                    self.chime(Chime::Joined);
                 }
                 self.ui(|s, a| s.refresh_room(&a));
             }
@@ -462,6 +460,7 @@ impl Shared {
                 }
                 if let Some(m) = m {
                     self.toast(format!("{} saiu", m.profile.name), false);
+                    self.chime(Chime::Left);
                 }
                 self.ui(|s, a| s.refresh_room(&a));
             }
@@ -478,6 +477,11 @@ impl Shared {
                 let Some(m) = c.members.get_mut(&id) else { return };
                 let old = std::mem::replace(&mut m.state, state.clone());
                 drop(c);
+                match (old.share.is_some(), state.share.is_some()) {
+                    (false, true) => self.chime(Chime::ShareOn),
+                    (true, false) => self.chime(Chime::ShareOff),
+                    _ => {}
+                }
                 match (old.share, state.share) {
                     // Alguém começou a transmitir e a tela está livre: já mostra.
                     (a, Some(_)) if a != state.share && self.screen.watching().is_none_or(|w| w == id) => self.watch(Some(id)),
@@ -518,36 +522,124 @@ impl Shared {
             for id in c.members.keys() {
                 self.mixer.remove(*id);
             }
-            *self.voice.lock().unwrap() = None;
-            platform::in_call(false);
+            self.phone.lock().unwrap().take();
+            // Fechar o som leva alguns instantes: não segura a tela.
+            let s = self.clone();
+            std::thread::spawn(move || {
+                if s.room().is_none() {
+                    s.close_voice();
+                    platform::in_call(false);
+                }
+            });
         }
     }
 
+    pub fn toggle_mute(self: &Arc<Self>) {
+        let on = !self.talk.muted.load(Relaxed);
+        self.set_audio(on, self.mixer.deafened.load(Relaxed));
+        self.chime(if on { Chime::MicOff } else { Chime::MicOn });
+    }
+    pub fn toggle_deafen(self: &Arc<Self>) {
+        let on = !self.mixer.deafened.load(Relaxed);
+        self.set_audio(self.talk.muted.load(Relaxed), on);
+        self.chime(if on { Chime::SoundOff } else { Chime::SoundOn });
+    }
     fn set_audio(self: &Arc<Self>, muted: bool, deafened: bool) {
-        self.muted.store(muted, Relaxed);
+        self.talk.muted.store(muted, Relaxed);
         self.mixer.deafened.store(deafened, Relaxed);
         if let Some(r) = self.room() {
             r.set_audio(muted, deafened);
         }
+        self.show_call();
         self.ui(move |_, a| {
             a.set_muted(muted);
             a.set_deafened(deafened);
         });
     }
+    /// Atualiza a notificação da chamada no Android.
+    fn show_call(&self) {
+        if let Some(r) = self.room() {
+            platform::call_state(&r.name(), self.talk.muted.load(Relaxed), self.mixer.deafened.load(Relaxed));
+        }
+    }
+    /// Botões da notificação e ligação telefônica: chegam de qualquer thread, também com o app fechado na tela.
+    fn listen_platform(self: &Arc<Self>) {
+        let s = Arc::downgrade(self);
+        platform::on_action(move |x| {
+            let Some(s) = s.upgrade().filter(|s| s.room().is_some()) else { return };
+            match x {
+                platform::Action::Mute => s.toggle_mute(),
+                platform::Action::Deafen => s.toggle_deafen(),
+                platform::Action::Leave => {
+                    s.leave();
+                    s.ui(|_, a| {
+                        a.set_modal(Modal::None);
+                        a.set_page(Page::Home);
+                    });
+                }
+                platform::Action::Phone(true) => {
+                    let mut p = s.phone.lock().unwrap();
+                    if p.is_none() {
+                        *p = Some((s.talk.muted.load(Relaxed), s.mixer.deafened.load(Relaxed)));
+                        drop(p);
+                        s.set_audio(true, true);
+                    }
+                }
+                platform::Action::Phone(false) => {
+                    let old = s.phone.lock().unwrap().take();
+                    if let Some((m, d)) = old {
+                        s.set_audio(m, d);
+                        // Outra ligação pode ter tomado o microfone.
+                        s.start_voice();
+                    }
+                }
+            }
+        });
+    }
 
     fn start_voice(self: &Arc<Self>) {
-        let Some(room) = self.room() else { return };
+        self.open_voice(false);
+    }
+    /// Trocou de aparelho ou de rota: reabre, se estiver aberto.
+    pub fn restart_voice(self: &Arc<Self>) {
+        if self.room().is_some() || self.voice_open() {
+            self.open_voice(false);
+        }
+    }
+    /// Para testar som ou microfone fora de uma sala.
+    pub fn need_voice(self: &Arc<Self>, only_out: bool) {
+        // Na sala já está aberto; se só a saída estiver, o teste precisa abrir o microfone também.
+        if self.room().is_none() && !(only_out && self.voice_open()) {
+            self.open_voice(only_out);
+        }
+    }
+    pub fn voice_open(&self) -> bool {
+        self.voice.try_lock().map_or(true, |v| v.is_some())
+    }
+    pub fn close_voice(&self) {
+        let Ok(mut v) = self.voice.try_lock() else { return };
+        let old = v.take();
+        drop(v);
+        if old.is_some() {
+            std::thread::spawn(move || drop(old));
+        }
+    }
+    fn open_voice(self: &Arc<Self>, only_out: bool) {
         let s = self.clone();
         std::thread::spawn(move || {
-            let opt = {
-                let st = s.store.lock().unwrap();
-                voice::Options { input: st.data.input.clone(), output: st.data.output.clone(), noise: st.data.noise }
-            };
             let mut slot = s.voice.lock().unwrap();
             *slot = None; // solta o microfone antes de abrir de novo
-            let secret = room.secret();
-            let v = Voice::start(opt, s.mixer.clone(), s.muted.clone(), Arc::new(move |k, d| room.send_audio(k, d)));
-            if s.room().is_none_or(|r| r.secret() != secret) {
+            let room = s.room();
+            let (input, output, route) = {
+                let st = s.store.lock().unwrap();
+                (st.data.input.clone(), st.data.output.clone(), st.data.sound.route)
+            };
+            let call = platform::use_route(if room.is_some() { route } else { 0 });
+            let dev = voice::Devices { input, output, call, deaf: only_out && room.is_none() };
+            // Fora da sala não há a quem mandar.
+            let r = room.clone();
+            let v = Voice::start(dev, s.mixer.clone(), s.talk.clone(), Arc::new(move |k, at, d: &[u8]| if let Some(r) = &r { r.send_audio(k, at, d) }));
+            if s.room().map(|r| r.secret()) != room.map(|r| r.secret()) {
                 return;
             }
             if let Some(p) = &v.problem {
@@ -617,8 +709,10 @@ impl Shared {
         {
             _ = src;
             let (s, r) = (self.clone(), room.clone());
-            platform::start_share(room, (plan.width, plan.height, plan.fps), plan.bitrate, move |now| {
+            let q = quality(a);
+            platform::start_share(room, q.audio.then(|| q.audio_kbps()), (plan.width, plan.height, plan.fps), plan.bitrate, move |now| {
                 let on = now.is_some();
+                s.chime(if on { Chime::ShareOn } else { Chime::ShareOff });
                 r.set_share(now.map(|(width, height, fps)| nexus_core::proto::ShareInfo { width, height, fps, codec: Codec::H264 }));
                 s.call.lock().unwrap().mobile_share = on;
                 s.ui(move |_, a| a.set_sharing(on));
@@ -630,6 +724,7 @@ impl Shared {
             let (Some(src), q, area) = (src, quality(a), Area::ALL[a.get_area().clamp(0, 3) as usize]) else { return };
             a.set_busy("Preparando a transmissão…".into());
             let s = self.clone();
+            let only = src.process.filter(|_| q.own_audio);
             std::thread::spawn(move || {
                 let s2 = s.clone();
                 let r = Sharing::start(room.clone(), src, area, q, move || {
@@ -644,7 +739,7 @@ impl Shared {
                     Ok(sh) => {
                         let (i, soft) = (sh.info, sh.encoder == "libx264");
                         tracing::info!("transmitindo {}x{} a {} FPS com {}", i.width, i.height, i.fps, sh.encoder);
-                        let system = q.audio.then(|| voice::system_audio(Arc::new(move |k: nexus_core::room::Audio, d: &[u8]| room.send_audio(k, d)))).flatten();
+                        let system = q.audio.then(|| voice::system_audio(q.audio_kbps(), only, Arc::new(move |k, at, d: &[u8]| room.send_audio(k, at, d)))).flatten();
                         let mut c = s.call.lock().unwrap();
                         if c.room.is_some() {
                             (c.sharing, c.system) = (Some(sh), system);
@@ -654,6 +749,7 @@ impl Shared {
                             if soft && cfg!(windows) { "No ar, mas sem a placa de vídeo: 4K pode engasgar.".to_owned() } else { format!("No ar em {}×{}, até {} FPS", i.width, i.height, i.fps) },
                             soft && cfg!(windows),
                         );
+                        s.chime(Chime::ShareOn);
                         s.ui(|_, a| a.set_sharing(true));
                     }
                 }
@@ -676,6 +772,9 @@ impl Shared {
         if let Some(r) = room {
             r.set_share(None);
         }
+        if !cfg!(target_os = "android") {
+            self.chime(Chime::ShareOff);
+        }
         self.ui(|_, a| a.set_sharing(false));
     }
 
@@ -688,51 +787,71 @@ impl Shared {
         }
     }
 
-    fn refresh_people(&self, last: &mut Vec<Person>) {
+    pub fn refresh_people(&self) {
+        let Some(u) = self.ui.upgrade() else { return };
+        let mut v = vec![];
         let c = self.call.lock().unwrap();
-        if c.room.is_none() {
-            if !std::mem::take(last).is_empty()
-                && let Some(u) = self.ui.upgrade()
-            {
-                u.global::<App>().set_people(list(vec![]));
-            }
-            return;
-        }
-        let me = self.profile();
-        let muted = self.muted.load(Relaxed);
-        let sharing = c.sharing.is_some() || c.mobile_share;
-        let status = |share: bool, muted: bool, deaf: bool| if share { "Compartilhando a tela" } else if deaf { "Sem ouvir a chamada" } else if muted { "Microfone desligado" } else { "Na conversa" };
-        let mut v = vec![Person {
-            id: "".into(),
-            initials: initials(&me.name),
-            name: me.name.into(),
-            tone: me.color as i32,
-            me: true,
-            muted,
-            sharing,
-            speaking: self.voice.try_lock().is_ok_and(|v| v.as_ref().is_some_and(|v| v.speaking())),
-            status: status(sharing, muted, self.mixer.deafened.load(Relaxed)).into(),
-        }];
-        for (id, m) in &c.members {
+        if let Some(room) = &c.room {
+            let me = self.profile();
+            let muted = self.talk.muted.load(Relaxed);
+            let sharing = c.sharing.is_some() || c.mobile_share;
+            let status = |share: bool, muted: bool, deaf: bool| if share { "Compartilhando a tela" } else if deaf { "Sem ouvir a chamada" } else if muted { "Microfone desligado" } else { "Na conversa" };
             v.push(Person {
-                id: id.to_string().into(),
-                name: m.profile.name.as_str().into(),
-                initials: initials(&m.profile.name),
-                tone: m.profile.color as i32,
-                me: false,
-                muted: m.state.muted,
-                sharing: m.state.share.is_some(),
-                speaking: self.mixer.speaking(*id),
-                status: if m.away { "Reconectando…" } else { status(m.state.share.is_some(), m.state.muted, m.state.deafened) }.into(),
+                initials: initials(&me.name),
+                name: me.name.into(),
+                tone: me.color as i32,
+                me: true,
+                muted,
+                sharing,
+                speaking: !muted && self.talk.speaking(),
+                status: status(sharing, muted, self.mixer.deafened.load(Relaxed)).into(),
+                voice: 1.0,
+                screen: 1.0,
+                ..Default::default()
             });
+            let heard = self.heard.lock().unwrap();
+            for (id, m) in &c.members {
+                let p = self.mixer.person(*id);
+                let link = match (room.link(*id), heard.get(id)) {
+                    (Some((ms, direct)), h) => {
+                        let sound = h.map_or(String::new(), |h| format!(" · {}% de perda · {} ms de espera", h.lost, h.wait_ms));
+                        // A ida e volta oscila a cada consulta; de 5 em 5 a tela não pisca.
+                        format!("{} ms{} · {}", ms.next_multiple_of(5), sound, if direct { "conexão direta" } else { "via retransmissor" })
+                    }
+                    _ => String::new(),
+                };
+                v.push(Person {
+                    id: id.to_string().into(),
+                    name: m.profile.name.as_str().into(),
+                    initials: initials(&m.profile.name),
+                    tone: m.profile.color as i32,
+                    me: false,
+                    muted: m.state.muted,
+                    sharing: m.state.share.is_some(),
+                    speaking: !p.muted && self.mixer.speaking(*id),
+                    status: if m.away { "Reconectando…" } else { status(m.state.share.is_some(), m.state.muted, m.state.deafened) }.into(),
+                    voice: p.voice,
+                    screen: p.screen,
+                    silenced: p.muted,
+                    link: link.into(),
+                });
+            }
         }
         drop(c);
-        if v != *last {
-            if let Some(u) = self.ui.upgrade() {
-                u.global::<App>().set_people(list(v.clone()));
-            }
-            *last = v;
+        let mut last = self.people.lock().unwrap();
+        if v == *last {
+            return;
         }
+        let a = u.global::<App>();
+        if v.len() == last.len() {
+            let m = a.get_people();
+            for (i, p) in v.iter().enumerate().filter(|(i, p)| last[*i] != **p) {
+                m.set_row_data(i, p.clone());
+            }
+        } else {
+            a.set_people(list(v.clone()));
+        }
+        *last = v;
     }
 
     fn refresh_metrics(self: &Arc<Self>) {
@@ -742,6 +861,11 @@ impl Shared {
         let (Some(u), Some(room)) = (self.ui.upgrade(), self.room()) else { return };
         let a = u.global::<App>();
         let n = room.peers();
+        let heard: BTreeMap<_, _> = n.iter().filter_map(|(id, _)| Some((*id, self.mixer.heard(*id)?))).collect();
+        for (id, h) in &heard {
+            room.heard(*id, h.lost);
+        }
+        *self.heard.lock().unwrap() = heard;
         let worst = n.iter().filter_map(|(id, _)| room.link(*id)).max_by_key(|l| l.0);
         a.set_connection(
             match worst {
@@ -839,5 +963,7 @@ fn quality(a: &App) -> Quality {
         mode: Mode::ALL[at(a.get_mode(), 4)],
         mbps: a.get_mbps() as u32,
         audio: a.get_share_audio(),
+        own_audio: a.get_own_audio(),
+        rich_audio: a.get_rich_audio(),
     }
 }

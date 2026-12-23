@@ -9,12 +9,18 @@ export struct Person {
     sharing: bool,
     speaking: bool,
     status: string,
+    // Volume só para você: 1 = 100%.
+    voice: float,
+    screen: float,
+    silenced: bool,
+    // "23 ms · perda 0% · …"
+    link: string,
 }
 export struct RecentRoom { name: string, when: string }
 export struct SourceItem { title: string, detail: string, window: bool }
 
 export enum Page { welcome, home, settings, room }
-export enum Modal { none, create, invite, share, update, leave }
+export enum Modal { none, create, invite, share, update, leave, sound, person }
 
 export global App {
     in-out property <Page> page: Page.welcome;
@@ -54,15 +60,15 @@ export global App {
     in-out property <int> mode;
     in-out property <float> mbps: 40;
     in-out property <bool> share-audio: true;
+    in-out property <bool> own-audio: true;
+    in-out property <bool> rich-audio;
+    // Este aparelho consegue transmitir o próprio som? (Android 10 em diante)
+    in property <bool> can-share-audio: true;
     in property <string> share-plan;
     in property <string> share-warning;
 
-    // Som
-    in property <[string]> inputs;
-    in property <[string]> outputs;
-    in-out property <int> input;
-    in-out property <int> output;
-    in-out property <bool> noise: true;
+    // Pessoa aberta em Modal.person
+    in-out property <string> person-id;
 
     // Atualização
     in property <string> update-version;
@@ -86,9 +92,66 @@ export global App {
     callback watch(string);
     callback copy-invite();
     callback send-invite();
-    callback audio-changed();
+    // (pessoa, voz, tela, silenciada)
+    callback set-person(string, float, float, bool);
     callback check-update();
     callback install-update();
     callback skip-update();
     callback pasted() -> string;
+}
+
+// Tudo sobre som. As listas de opções estão em `sound.slint`; a ordem é a mesma dos enums em `core/src/voice`.
+export global Sound {
+    in property <[string]> inputs;
+    in property <[string]> outputs;
+    in-out property <int> input;
+    in-out property <int> output;
+    // Só no Android: por onde a conversa toca.
+    in property <[string]> routes;
+    in-out property <int> route;
+
+    in-out property <float> volume: 1;
+    in-out property <float> mic: 1;
+    in-out property <float> alerts: 0.7;
+    in-out property <bool> even: true;
+    in-out property <int> duck;
+
+    in-out property <int> clean: 2;
+    in-out property <bool> echo: true;
+    in-out property <bool> auto: true;
+    in-out property <int> entry;
+    in-out property <bool> gate-auto: true;
+    // Em dB, de -60 a 0.
+    in-out property <float> gate: -40;
+    in-out property <int> filter;
+    in-out property <int> quality: 1;
+    in-out property <bool> original;
+
+    in-out property <int> tone;
+    in-out property <bool> spatial;
+    in-out property <bool> mono;
+    in-out property <int> delay;
+
+    in-out property <bool> chimes: true;
+    in-out property <int> theme;
+    in-out property <bool> enter-muted;
+    in-out property <bool> warn-muted: true;
+
+    // Altura da sua voz agora, de 0 a 1 na mesma escala do limite acima.
+    in property <float> level;
+    // Teste de microfone: 0 parado, 1 gravando, 2 tocando.
+    in property <int> test;
+    // Atalhos que funcionam com o app em segundo plano (Windows).
+    in property <bool> hotkeys;
+    in property <[string]> keys: ["", "", ""];
+    in property <int> capturing: -1;
+
+    callback changed();
+    callback devices-changed();
+    callback route-changed();
+    callback toggle-test();
+    callback sample();
+    callback talk(bool);
+    callback capture-key(int);
+    callback clear-key(int);
 }

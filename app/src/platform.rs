@@ -3,6 +3,16 @@
 /// Recado que chega pelo mesmo canal dos convites.
 pub const MIC_READY: &str = "!microfone";
 
+/// O que chega de fora da tela do app: notificação da chamada e telefone (Android).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub enum Action {
+    Mute,
+    Deafen,
+    Leave,
+    /// Uma ligação telefônica começou ou terminou.
+    Phone(bool),
+}
+
 #[cfg(not(target_os = "android"))]
 pub use desktop::*;
 #[cfg(target_os = "android")]
@@ -71,6 +81,18 @@ mod desktop {
     pub fn in_call(_: bool) -> bool {
         true
     }
+    pub fn routes() -> Vec<i32> {
+        vec![]
+    }
+    /// Devolve se o som deve abrir como ligação.
+    pub fn use_route(_: i32) -> bool {
+        false
+    }
+    pub fn inner_sound() -> bool {
+        true
+    }
+    pub fn call_state(_: &str, _: bool, _: bool) {}
+    pub fn on_action(_: impl Fn(super::Action) + Send + 'static) {}
     pub fn install(path: &Path) -> anyhow::Result<()> {
         #[cfg(windows)]
         return nexus_core::update::install(path);
@@ -81,12 +103,13 @@ mod desktop {
 
 #[cfg(target_os = "android")]
 pub mod mobile {
-    use super::MIC_READY;
-    use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JString, JValue};
+    use super::{Action, MIC_READY};
+    use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JShortArray, JString, JValue};
     use jni::sys::{jboolean, jint, jlong};
     use jni::{JNIEnv, JavaVM};
     use nexus_core::room::Room;
     use nexus_core::video::Packet;
+    use nexus_core::voice::system::Feed;
     use std::path::Path;
     use std::sync::{Mutex, OnceLock, mpsc};
 
@@ -108,6 +131,10 @@ pub mod mobile {
     type OnShare = Box<dyn Fn(Option<(u32, u32, u32)>) + Send>;
     static RATE: Mutex<Option<nexus_core::capture::Rate>> = Mutex::new(None);
     static ON_SHARE: Mutex<Option<OnShare>> = Mutex::new(None);
+    type OnAction = Box<dyn Fn(Action) + Send>;
+    static ON_ACTION: Mutex<Option<OnAction>> = Mutex::new(None);
+    /// Som do celular indo junto com a tela.
+    static FEED: Mutex<Option<Feed>> = Mutex::new(None);
 
     pub fn init(app: &slint::android::AndroidApp) -> mpsc::Receiver<String> {
         // O Android garante que estes ponteiros valem enquanto o app existir.
@@ -174,19 +201,78 @@ pub mod mobile {
         })
         .unwrap_or((1080, 2400, 60))
     }
+    /// Por onde dá para tocar agora: 0 automático, 1 alto-falante, 2 ouvido, 3 fio, 4 Bluetooth.
+    pub fn routes() -> Vec<i32> {
+        call(|e, a| {
+            let o = jni::objects::JIntArray::from(e.call_method(a, "routes", "()[I", &[])?.l()?);
+            let mut v = vec![0; e.get_array_length(&o)? as usize];
+            e.get_int_array_region(&o, 0, &mut v)?;
+            Ok(v)
+        })
+        .unwrap_or_default()
+    }
+    /// Aplica a rota e devolve se o som deve abrir como ligação.
+    pub fn use_route(kind: i32) -> bool {
+        call(|e, a| e.call_method(a, "useRoute", "(I)Z", &[JValue::Int(kind)])?.z()).unwrap_or(false)
+    }
+    pub fn inner_sound() -> bool {
+        call(|e, a| e.call_method(a, "innerSound", "()Z", &[])?.z()).unwrap_or(false)
+    }
+    pub fn call_state(room: &str, muted: bool, deafened: bool) {
+        call(|e, a| {
+            let r = e.new_string(room)?;
+            e.call_method(a, "callState", "(Ljava/lang/String;ZZ)V", &[JValue::Object(&r), JValue::Bool(muted as u8), JValue::Bool(deafened as u8)])?.v()
+        });
+    }
+    pub fn on_action(f: impl Fn(Action) + Send + 'static) {
+        *ON_ACTION.lock().unwrap() = Some(Box::new(f));
+    }
+    /// `sound`: kbps do som do celular, se for junto.
     /// Pede autorização e começa a capturar; `on` recebe o tamanho real ao começar e `None` ao parar.
-    pub fn start_share(room: Room, (w, h, fps): (u32, u32, u32), bitrate: u64, on: impl Fn(Option<(u32, u32, u32)>) + Send + 'static) {
+    pub fn start_share(room: Room, sound: Option<u32>, (w, h, fps): (u32, u32, u32), bitrate: u64, on: impl Fn(Option<(u32, u32, u32)>) + Send + 'static) {
+        let r = room.clone();
+        *FEED.lock().unwrap() = sound.map(|kbps| Feed::new(kbps, std::sync::Arc::new(move |k, at, d: &[u8]| r.send_audio(k, at, d))));
         *ROOM.lock().unwrap() = Some(room);
         *RATE.lock().unwrap() = Some(nexus_core::capture::Rate::new(bitrate));
         *ON_SHARE.lock().unwrap() = Some(Box::new(on));
         call(|e, a| {
-            let v = [w, h, fps, bitrate as u32].map(|x| JValue::Int(x as i32));
-            e.call_method(a, "startShare", "(IIII)V", &v)?.v()
+            let v = [w, h, fps, bitrate as u32, sound.is_some() as u32].map(|x| JValue::Int(x as i32));
+            e.call_method(a, "startShare", "(IIIII)V", &v)?.v()
         });
     }
     pub fn stop_share() {
         call(|e, a| e.call_method(a, "stopShare", "()V", &[])?.v());
         *ROOM.lock().unwrap() = None;
+        *FEED.lock().unwrap() = None;
+    }
+
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_dev_eliaxzen_nexus_Native_action(_: JNIEnv, _: JClass, what: jint) {
+        let x = match what {
+            1 => Action::Mute,
+            2 => Action::Deafen,
+            3 => Action::Leave,
+            4 => Action::Phone(true),
+            5 => Action::Phone(false),
+            _ => return,
+        };
+        if let Some(f) = &*ON_ACTION.lock().unwrap() {
+            f(x);
+        }
+    }
+    /// Som interno: estéreo de 16 bits a 48 kHz.
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_dev_eliaxzen_nexus_Native_innerSound(e: JNIEnv, _: JClass, data: JShortArray, n: jint) {
+        // Ninguém assistindo: não gasta bateria.
+        if ROOM.lock().unwrap().as_ref().is_none_or(|r| r.viewers() == 0) {
+            return;
+        }
+        let mut b = vec![0i16; n.clamp(0, 48_000) as usize];
+        if e.get_short_array_region(&data, 0, &mut b).is_ok()
+            && let Some(f) = &mut *FEED.lock().unwrap()
+        {
+            f.push(b.iter().map(|s| *s as f32 / 32768.0));
+        }
     }
 
     #[unsafe(no_mangle)]

@@ -8,6 +8,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.projection.MediaProjection
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -26,6 +27,8 @@ class Capture(private val c: Context, private val projection: MediaProjection, s
     private val longSide = max(share[0], share[1])
     private val fps = share[2]
     private val bitrate = share[3]
+    private val withSound = share[4] != 0
+    private var sound: InnerSound? = null
     private var screen: VirtualDisplay? = null
     @Volatile private var enc: Encoder? = null
     private var ended = false
@@ -39,6 +42,8 @@ class Capture(private val c: Context, private val projection: MediaProjection, s
         val e = Encoder(size()).also { enc = it }
         screen = projection.createVirtualDisplay("nexus", e.w, e.h, c.resources.configuration.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, e.surface, null, main)
         e.run()
+        // Sem som interno a tela vai do mesmo jeito.
+        if (withSound && Build.VERSION.SDK_INT >= 29) sound = runCatching { InnerSound(projection) }.onFailure { Log.w("nexus", "som interno", it) }.getOrNull()
     }
 
     /** Girou: o vídeo recomeça no formato novo, sem pedir autorização de novo. */
@@ -61,6 +66,7 @@ class Capture(private val c: Context, private val projection: MediaProjection, s
     fun stop() {
         if (ended) return
         ended = true
+        sound?.stop()
         enc?.finish()
         screen?.release()
         projection.unregisterCallback(callback)

@@ -2,7 +2,7 @@
 //! cargo run --release --example retransmissor -- [Mbps] [direto]
 use iroh::{EndpointId, SecretKey};
 use nexus_core::proto::Profile;
-use nexus_core::room::{Audio, Node, Sink};
+use nexus_core::room::{Node, Sink, Sound};
 use nexus_core::video::{Codec, Packet};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 struct Count(AtomicU64, AtomicU64);
 static T0: OnceLock<Instant> = OnceLock::new();
 impl Sink for Count {
-    fn audio(&self, _: EndpointId, _: Audio, _: u32, _: bytes::Bytes) {}
+    fn audio(&self, _: EndpointId, _: Sound) {}
     fn video(&self, _: EndpointId, _: Codec, p: Packet) {
         self.0.fetch_add(p.data.len() as u64, Relaxed);
         self.1.fetch_max(T0.get().unwrap().elapsed().as_millis() as u64 - p.pts_us / 1000, Relaxed);

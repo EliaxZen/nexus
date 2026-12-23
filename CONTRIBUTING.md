@@ -6,7 +6,7 @@
 |---|---|
 | `app/ui/` | **O visual.** Um arquivo por tela, em [Slint](https://docs.slint.dev), parecido com CSS e HTML juntos |
 | `app/src/` | Liga os botões da tela ao resto (`control.rs`) e mostra o vídeo (`view.rs`) |
-| `core/` | Salas, voz, vídeo, convites e atualização. Não sabe nada de tela |
+| `core/` | Salas, voz (`core/src/voice`), vídeo, convites e atualização. Não sabe nada de tela |
 | `android/` | A parte em Kotlin que o Android exige |
 | `packaging/`, `tools/` | Instalador e scripts |
 | `site/` | A página que abre quando alguém clica num convite |
@@ -15,7 +15,7 @@
 
 Cores e medidas estão em `app/ui/theme.slint`: mude ali e o app todo acompanha. As telas:
 
-`home.slint` início e boas-vindas · `room.slint` sala · `settings.slint` configurações · `dialogs.slint` janelas de criar, convidar, transmitir e atualizar · `widgets.slint` botões e campos
+`home.slint` início e boas-vindas · `room.slint` sala · `settings.slint` configurações · `sound.slint` ajustes de som · `dialogs.slint` janelas de criar, convidar, transmitir e atualizar · `widgets.slint` botões e campos
 
 Para ver a mudança na hora, sem compilar nada, instale a extensão **Slint** no VS Code, abra `app/ui/app.slint` e clique em *Show Preview*. Também dá para colar um componente em <https://slintpad.com>.
 

@@ -1,8 +1,11 @@
 //! Preferências, identidade e salas recentes, num arquivo JSON só deste aparelho.
 use crate::proto::Profile;
 use crate::share::Quality;
+use crate::voice::chime::Theme;
+use crate::voice::{Clean, Listen, Person, Speak};
 use iroh::{EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -14,13 +17,41 @@ pub struct Recent {
     pub when: u64,
 }
 
+/// Tudo que a pessoa escolheu sobre som.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sound {
+    pub speak: Speak,
+    pub listen: Listen,
+    pub chimes: bool,
+    pub chime_volume: f32,
+    pub theme: Theme,
+    pub enter_muted: bool,
+    /// Avisar quando falar com o microfone desligado.
+    pub warn_muted: bool,
+    /// Android: por onde a conversa toca (0 = o sistema decide).
+    pub route: i32,
+    /// Atalhos do PC: desligar o microfone, desligar o som, falar. 0 = nenhum.
+    pub keys: [u32; 3],
+}
+impl Default for Sound {
+    fn default() -> Self {
+        Self { speak: Speak::default(), listen: Listen::default(), chimes: true, chime_volume: 0.7, theme: Theme::Soft, enter_muted: false, warn_muted: true, route: 0, keys: [0; 3] }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Data {
     key: [u8; 32],
     pub profile: Option<Profile>,
     pub light: bool,
-    pub noise: bool,
+    /// Só existe nos arquivos da versão 0.1; vira `sound.speak.clean`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    noise: Option<bool>,
+    pub sound: Sound,
+    /// O volume de cada pessoa, só para você.
+    pub people: HashMap<EndpointId, Person>,
     pub input: String,
     pub output: String,
     pub quality: Quality,
@@ -33,7 +64,9 @@ impl Default for Data {
             key: rand::random(),
             profile: None,
             light: false,
-            noise: true,
+            noise: None,
+            sound: Sound::default(),
+            people: HashMap::new(),
             input: String::new(),
             output: String::new(),
             quality: Quality::default(),
@@ -46,6 +79,8 @@ impl Default for Data {
 pub struct Store {
     path: PathBuf,
     pub data: Data,
+    /// Mudou e ainda não foi para o disco. Arrastar um volume muda dezenas de vezes por segundo.
+    dirty: bool,
 }
 
 impl Store {
@@ -61,7 +96,11 @@ impl Store {
                 })
                 .ok(),
         };
-        let s = Self { path, data: data.unwrap_or_default() };
+        let mut data: Data = data.unwrap_or_default();
+        if data.noise.take() == Some(false) {
+            data.sound.speak.clean = Clean::Off;
+        }
+        let s = Self { path, data, dirty: false };
         s.save();
         s
     }
@@ -75,6 +114,24 @@ impl Store {
         if let Err(e) = r {
             tracing::warn!("não salvei as preferências: {e}");
         }
+    }
+    /// Grava na próxima vez que [`Store::flush`] for chamado.
+    pub fn touch(&mut self) {
+        self.dirty = true;
+    }
+    pub fn flush(&mut self) {
+        if std::mem::take(&mut self.dirty) {
+            self.save();
+        }
+    }
+    pub fn set_person(&mut self, id: EndpointId, p: Person) {
+        // Volume normal não precisa ocupar lugar.
+        if p == Person::default() {
+            self.data.people.remove(&id);
+        } else {
+            self.data.people.insert(id, p);
+        }
+        self.touch();
     }
     pub fn remember(&mut self, r: Recent) {
         self.data.recent.retain(|x| x.room != r.room);
@@ -100,6 +157,25 @@ mod tests {
         std::fs::write(d.join("nexus.json"), b"{quebrado").unwrap();
         assert!(Store::open(&d).data.recent.is_empty());
         assert!(d.join("nexus.json.ruim").exists());
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn preferencias_da_versao_antiga_continuam_e_o_volume_das_pessoas_fica() {
+        let d = std::env::temp_dir().join(format!("nexus-{}", rand::random::<u64>()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("nexus.json"), br#"{"light":true,"noise":false,"input":"Headset","output":""}"#).unwrap();
+        let mut s = Store::open(&d);
+        assert_eq!((s.data.light, s.data.sound.speak.clean, s.data.input.as_str()), (true, Clean::Off, "Headset"));
+        let id = s.key().public();
+        s.set_person(id, Person { voice: 1.6, ..Default::default() });
+        s.data.sound.speak.clean = Clean::Strong;
+        s.flush();
+        let mut s = Store::open(&d);
+        assert_eq!((s.data.people[&id].voice, s.data.sound.speak.clean), (1.6, Clean::Strong));
+        s.set_person(id, Person::default());
+        s.flush();
+        assert!(Store::open(&d).data.people.is_empty());
         std::fs::remove_dir_all(d).ok();
     }
 }

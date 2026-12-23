@@ -3,6 +3,7 @@ import { Button, Kind, Hint, Label, Title, Field, Card, Toggle, Choice, Avatar }
 import { App } from "state.slint";
 import { Tones } from "home.slint";
 import { QualityOptions } from "dialogs.slint";
+import { SoundPanel } from "sound.slint";
 import { AboutSlint } from "std-widgets.slint";
 
 component Section inherits Card {
@@ -46,9 +47,7 @@ export component SettingsPage inherits Flickable {
 
         Section {
             title: "Áudio";
-            Choice { title: "Microfone"; options: App.inputs; columns: 1; current <=> App.input; chosen => { App.audio-changed(); } }
-            Choice { title: "Saída de som"; options: App.outputs; columns: 1; current <=> App.output; chosen => { App.audio-changed(); } }
-            Toggle { title: "Supressão de ruído"; hint: "Tira ventilador, teclado e barulho de fundo."; checked <=> App.noise; changed => { App.audio-changed(); } }
+            SoundPanel { compact: root.compact; }
         }
 
         if !App.mobile: Section {

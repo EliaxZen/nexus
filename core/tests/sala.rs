@@ -1,9 +1,8 @@
 //! Três aparelhos de verdade conversando pela rede local, com vídeo codificado e decodificado.
-use bytes::Bytes;
 use iroh::{EndpointId, SecretKey};
 use nexus_core::capture::{Area, Sharing, sources};
 use nexus_core::proto::Profile;
-use nexus_core::room::{Audio, Event, Node, Sink};
+use nexus_core::room::{Audio, Event, Node, Sink, Sound};
 use nexus_core::share::{Quality, Resolution};
 use nexus_core::video::{Codec, Decoder, Packet};
 use std::sync::{Arc, Mutex};
@@ -13,12 +12,12 @@ use tokio::time::timeout;
 
 #[derive(Default)]
 struct Got {
-    audio: Mutex<Vec<(EndpointId, u32, Bytes)>>,
+    audio: Mutex<Vec<Sound>>,
     video: Mutex<Vec<(Codec, Packet)>>,
 }
 impl Sink for Got {
-    fn audio(&self, f: EndpointId, _: Audio, s: u32, d: Bytes) {
-        self.audio.lock().unwrap().push((f, s, d));
+    fn audio(&self, _: EndpointId, s: Sound) {
+        self.audio.lock().unwrap().push(s);
     }
     fn video(&self, _: EndpointId, c: Codec, p: Packet) {
         self.video.lock().unwrap().push((c, p));
@@ -55,8 +54,13 @@ async fn voz_tela_e_saida() {
 
     ra.set_audio(true, false);
     until(&mut eb, |e| matches!(e, Event::State { state, .. } if state.muted)).await;
-    for _ in 0..20 {
-        rb.send_audio(Audio::Voice, b"opus");
+    // 0x78: cabeçalho de um quadro Opus de 20 ms.
+    for i in 0..20 {
+        if i == 10 {
+            ra.heard(b.id(), 20);
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        rb.send_audio(Audio::Voice, i * 960, &[0x78, i as u8, 0, 0]);
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
 
@@ -87,7 +91,12 @@ async fn voz_tela_e_saida() {
     }
     assert!(seen >= 40, "só {seen} quadros decodificados");
 
-    assert!(ga.audio.lock().unwrap().len() >= 15);
+    let heard = ga.audio.lock().unwrap().clone();
+    let (copies, main): (Vec<_>, Vec<_>) = heard.iter().partition(|s| s.copy);
+    assert!(main.len() >= 15);
+    assert!(main.iter().all(|s| s.at == Some(s.seq * 960)));
+    // Avisado da perda, o outro lado passou a repetir os dois quadros anteriores.
+    assert!(copies.len() >= 10 && copies.iter().all(|s| s.seq >= 8 && s.at == Some(s.seq * 960)), "{copies:?}");
     drop(share);
     ra.set_share(None);
     until(&mut eb, |e| matches!(e, Event::State { state, .. } if state.share.is_none())).await;

@@ -1,6 +1,8 @@
 //! O app: telas em `ui/*.slint`, e este código ligando elas ao `nexus-core`.
 mod control;
+mod keys;
 mod platform;
+mod sound;
 mod view;
 
 slint::include_modules!();

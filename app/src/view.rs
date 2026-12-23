@@ -1,7 +1,7 @@
 //! Recebe o vídeo da pessoa assistida, decodifica fora da thread da tela e entrega só o quadro mais novo.
 use crate::{App, MainWindow};
 use iroh::EndpointId;
-use nexus_core::room::{Audio, Sink};
+use nexus_core::room::{Audio, Sink, Sound};
 use nexus_core::video::{Codec, Decoder, Packet, Picture};
 use nexus_core::voice::Mixer;
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Weak};
@@ -45,6 +45,9 @@ impl Screen {
     }
     pub fn watch(self: &Arc<Self>, id: Option<EndpointId>) {
         let mut w = self.watching.lock().unwrap();
+        if let Some(old) = w.as_ref().filter(|o| Some(o.id) != id) {
+            self.mixer.remove_screen(old.id);
+        }
         *w = id.map(|id| {
             let (tx, rx) = mpsc::channel();
             let queued = Arc::new(AtomicUsize::new(0));
@@ -115,12 +118,11 @@ impl Screen {
 }
 
 impl Sink for Screen {
-    fn audio(&self, from: EndpointId, kind: Audio, seq: u32, opus: bytes::Bytes) {
+    fn audio(&self, from: EndpointId, s: Sound) {
         // O som da tela só toca para quem está assistindo a ela.
-        if kind == Audio::System && self.watching() != Some(from) {
-            return;
+        if s.kind == Audio::Voice || self.watching() == Some(from) {
+            self.mixer.push(from, &s);
         }
-        self.mixer.push(from, kind, seq, &opus);
     }
     fn video(&self, from: EndpointId, codec: Codec, p: Packet) {
         let w = self.watching.lock().unwrap();

@@ -1,6 +1,7 @@
 import { Theme, Icons } from "theme.slint";
 import { Button, Kind, Hint, Label, Field, Icon, Toggle, Choice, Dialog } from "widgets.slint";
 import { App, Modal } from "state.slint";
+import { SoundDialogs } from "sound.slint";
 
 export component QualityOptions inherits VerticalLayout {
     in property <bool> compact;
@@ -17,10 +18,13 @@ export component QualityOptions inherits VerticalLayout {
         chosen(i) => { App.mbps = values[i]; App.quality-changed(); }
     }
     Toggle { title: "Transmitir o som do PC"; hint: "As vozes da chamada não entram, então ninguém ouve eco."; checked <=> App.share-audio; changed => { App.quality-changed(); } }
+    if App.share-audio: Toggle { title: "Ao transmitir uma janela, só o som dela"; hint: "Música e avisos de outros programas ficam de fora."; checked <=> App.own-audio; changed => { App.quality-changed(); } }
+    if App.share-audio: Toggle { title: "Som em alta qualidade"; hint: "Para música e filmes."; checked <=> App.rich-audio; changed => { App.quality-changed(); } }
 }
 
 export component Dialogs inherits Rectangle {
     in property <bool> compact;
+    SoundDialogs { compact: root.compact; }
 
     if App.modal == Modal.create: Dialog {
         title: "Criar uma sala";
@@ -111,6 +115,7 @@ export component Dialogs inherits Rectangle {
         if !App.mobile: QualityOptions { compact: root.compact; }
         if App.mobile: Choice { title: "Resolução"; options: ["Nativa", "4K", "1440p", "1080p", "720p"]; columns: 3; current <=> App.resolution; chosen => { App.quality-changed(); } }
         if App.mobile: Choice { title: "Prioridade"; options: ["Automática", "Nitidez", "Fluidez"]; current <=> App.mode; chosen => { App.quality-changed(); } }
+        if App.mobile && App.can-share-audio: Toggle { title: "Transmitir o som do celular"; hint: "Música, vídeos e jogos. As vozes da chamada não entram, e alguns apps não deixam."; checked <=> App.share-audio; changed => { App.quality-changed(); } }
         Rectangle {
             background: Theme.surface-2;
             border-radius: 8px;
