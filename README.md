@@ -43,7 +43,7 @@ O app guarda um registro técnico no próprio aparelho para ajudar a corrigir fa
 
 Veja o [CONTRIBUTING.md](CONTRIBUTING.md). As escolhas de áudio, com medições, estão em [docs/audio.md](docs/audio.md). O visual inteiro está em [`app/ui`](app/ui) e dá para mudar cores e textos sem saber Rust.
 
-## O que vem depois
+## O que vem depois:
 
 - Quem assiste poder pedir uma qualidade menor
 - Desenhar o 4K direto na placa de vídeo
