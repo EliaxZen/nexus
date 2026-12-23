@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta property="og:title" content="Convite para uma sala no NEXUS">
+<meta property="og:description" content="Conversa e tela compartilhada em até 4K. Grátis e de código aberto.">
+<title>NEXUS</title>
+<style>
+  :root{color-scheme:light dark;--bg:#f8f8fc;--card:#fff;--line:#e0e0e9;--text:#20212c;--muted:#606478;--p:#7662db;--pt:#fff}
+  @media(prefers-color-scheme:dark){:root{--bg:#101116;--card:#171920;--line:#2b2d36;--text:#f4f4f8;--muted:#a2a4b5;--p:#a89bfa;--pt:#171421}}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--bg);color:var(--text);font:16px/1.5 Geist,system-ui,sans-serif}
+  main{width:min(460px,100%);background:var(--card);border:1px solid var(--line);border-radius:16px;padding:32px}
+  .logo{width:46px;height:46px;border-radius:12px;background:var(--p);color:var(--pt);display:grid;place-items:center}
+  h1{font-size:28px;letter-spacing:-.03em;line-height:1.15;margin:20px 0 8px}
+  p{color:var(--muted);margin:0 0 20px}
+  a.b{display:block;text-align:center;padding:13px;border-radius:8px;font-weight:600;text-decoration:none;margin-top:10px;border:1px solid var(--line);color:var(--text)}
+  a.p{background:var(--p);color:var(--pt);border-color:transparent}
+  a:focus-visible{outline:2px solid var(--p);outline-offset:3px}
+  small{display:block;margin-top:22px;color:var(--muted)} small a{color:inherit}
+  [hidden]{display:none!important}
+</style>
+<main>
+  <div class="logo"><svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19V5l14 14V5"/></svg></div>
+  <h1 id="t">Converse e compartilhe a tela em até 4K</h1>
+  <p id="d">Salas por link, sem conta e sem senha. Grátis e de código aberto.</p>
+  <a class="b p" id="open" hidden>Abrir no NEXUS</a>
+  <a class="b" id="win">Baixar para Windows</a>
+  <a class="b" id="and">Baixar para Android</a>
+  <small id="s"></small>
+</main>
+<script>
+  // O convite fica depois do #, então ele nunca é enviado a servidor nenhum.
+  const code = location.hash.slice(1), ok = /^NX[A-Z2-7]{20,400}$/.test(code);
+  const android = /Android/.test(navigator.userAgent), base = 'https://github.com/EliaxZen/nexus/releases/latest/download/';
+  const $ = id => document.getElementById(id);
+  $('win').href = base + 'NEXUS-Windows.exe';
+  $('and').href = base + 'NEXUS-Android.apk';
+  $('win').hidden = android; $('and').hidden = !android && ok;
+  if (ok) {
+    const link = 'nexus://' + code;
+    $('t').textContent = 'Você foi convidado para uma sala';
+    $('d').textContent = 'Já tem o NEXUS? É só abrir. Se ainda não tem, instale e volte a este link.';
+    $('open').href = link; $('open').hidden = false;
+  } else $(android ? 'and' : 'win').classList.add('p');
+  $('s').innerHTML = (android ? 'O Android vai pedir para permitir a instalação por este navegador. ' : 'O Windows pode avisar que não conhece o programa: clique em “Mais informações” e “Executar assim mesmo”. ') + '<a href="https://github.com/EliaxZen/nexus">Código no GitHub</a>';
+</script>
+</html>

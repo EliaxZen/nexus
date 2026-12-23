@@ -1,0 +1,12 @@
+//! Núcleo do NEXUS: tudo que não é tela. O app (`app/`) só desenha e chama isto.
+pub mod capture;
+pub mod invite;
+pub mod proto;
+pub mod room;
+pub mod share;
+pub mod store;
+pub mod update;
+pub mod video;
+pub mod voice;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

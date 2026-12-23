@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# tools/pacote.sh windows|android|manifesto  -> arquivos prontos em dist/
+set -euo pipefail
+cd "$(dirname "$0")/.."; mkdir -p dist
+V=$(tools/versao.sh)
+case ${1:?} in
+windows)
+  export CARGO_TARGET_DIR=target/win; T=x86_64-pc-windows-gnu
+  cargo build --locked --release -p nexus-app --bin nexus --target $T
+  makensis -V2 -DVERSION="$V" -DEXE="$PWD/target/win/$T/release/nexus.exe" -DOUT="$PWD/dist/NEXUS-Windows.exe" packaging/nexus.nsi ;;
+android)
+  . tools/env-android.sh
+  export CARGO_TARGET_DIR=target/and; T=aarch64-linux-android
+  cargo build --locked --release -p nexus-app --lib --target $T
+  J=android/app/src/main/jniLibs/arm64-v8a; mkdir -p $J; cp target/and/$T/release/libnexus_app.so $J/
+  cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$T/libc++_shared.so" $J/
+  (cd android && ./gradlew -q :app:assembleRelease)
+  cp android/app/build/outputs/apk/release/app-release.apk dist/NEXUS-Android.apk ;;
+manifesto)
+  cargo run --locked -q --release -p nexus-release -- manifest "$V" NOTAS.md "https://github.com/EliaxZen/nexus/releases/download/v$V" dist/latest.json \
+    windows=dist/NEXUS-Windows.exe android=dist/NEXUS-Android.apk ;;
+*) exit 1 ;;
+esac
+ls -la dist

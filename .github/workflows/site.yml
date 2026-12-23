@@ -1,0 +1,17 @@
+name: Página do convite
+on:
+  push: { branches: [main], paths: ["site/**", ".github/workflows/site.yml"] }
+  workflow_dispatch: {}
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: site }
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    environment: { name: github-pages, url: "${{ steps.p.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with: { path: site }
+      - id: p
+        uses: actions/deploy-pages@v4

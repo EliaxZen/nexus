@@ -1,0 +1,187 @@
+import { Theme, Icons } from "theme.slint";
+import { Button, Kind, Hint, Label, Title, Icon, IconButton, Avatar, Brand } from "widgets.slint";
+import { App, Modal, Person } from "state.slint";
+
+component Control inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> accent;
+    in property <bool> danger;
+    callback clicked <=> t.clicked;
+    property <color> fg: danger ? #ffffff : accent ? Theme.primary-text : active ? Theme.primary : Theme.text;
+    height: 60px;
+    border-radius: 10px;
+    border-width: accent || danger ? 0px : 1px;
+    border-color: active ? Theme.primary : Theme.border-strong;
+    background: danger ? Theme.danger-bg : accent ? (t.has-hover ? Theme.primary-hover : Theme.primary) : active ? Theme.primary-soft : t.has-hover ? Theme.surface-3 : Theme.surface-2;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { t.clicked(); }
+    t := TouchArea { mouse-cursor: pointer; }
+    VerticalLayout {
+        alignment: center;
+        spacing: 5px;
+        HorizontalLayout { alignment: center; Icon { icon: root.icon; tint: root.fg; } }
+        Text { text: root.text; color: root.fg; font-size: 11px; font-weight: 550; horizontal-alignment: center; overflow: elide; }
+    }
+}
+
+component PersonRow inherits Rectangle {
+    in property <Person> p;
+    height: 52px;
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout { alignment: center; Avatar { size: 38px; initials: p.initials; tone: p.tone; speaking: p.speaking; } }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Label { text: p.name + (p.me ? " (você)" : ""); font-weight: 600; }
+            Hint { text: p.status; font-size: 12px; wrap: no-wrap; overflow: elide; }
+        }
+        if p.sharing && !p.me: VerticalLayout {
+            alignment: center;
+            Button { text: App.watching-id == p.id ? "Parar" : "Assistir"; clicked => { App.watch(App.watching-id == p.id ? "" : p.id); } }
+        }
+        VerticalLayout { alignment: center; Icon { icon: p.muted ? Icons.mic-off : Icons.mic; tint: p.muted ? Theme.danger : Theme.muted; width: 17px; height: 17px; } }
+    }
+}
+
+component People inherits Rectangle {
+    background: Theme.surface;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 14px;
+        HorizontalLayout {
+            height: 26px;
+            spacing: 6px;
+            alignment: start;
+            Title { text: "Participantes"; font-size: 17px; }
+            Hint { text: App.people.length; vertical-alignment: center; }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            max-height: 100000px;
+            content-height: l.preferred-height;
+            l := VerticalLayout {
+                width: parent.width;
+                for p in App.people: PersonRow { p: p; }
+            }
+        }
+        Button { text: "Convidar alguém"; icon: Icons.plus; clicked => { App.modal = Modal.invite; } }
+    }
+}
+
+export component RoomPage inherits Rectangle {
+    in property <bool> compact;
+    in-out property <bool> expanded;
+    property <bool> show-people: true;
+    background: Theme.bg;
+
+    VerticalLayout {
+        if !root.expanded: Rectangle {
+            height: 68px;
+            background: Theme.surface;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                padding-left: 16px; padding-right: 12px;
+                spacing: 14px;
+                Brand { compact: true; }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Label { text: App.room-name; font-size: 17px; font-weight: 650; }
+                    Hint { text: App.connection; font-size: 12px; wrap: no-wrap; overflow: elide; }
+                }
+                VerticalLayout { alignment: center; Button { text: "Convidar"; icon: Icons.link; clicked => { App.modal = Modal.invite; } } }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            max-height: 100000px;
+            stage := Rectangle {
+                horizontal-stretch: 1;
+                max-height: 100000px;
+                background: root.expanded ? #000000 : Theme.bg;
+                clip: true;
+
+                if App.watching-id != "": VerticalLayout {
+                    padding: root.expanded ? 0px : root.compact ? 10px : 20px;
+                    alignment: stretch;
+                    Rectangle {
+                        vertical-stretch: 1;
+                        clip: true;
+                        border-radius: root.expanded ? 0px : Theme.radius;
+                        border-width: root.expanded ? 0px : 1px;
+                        border-color: Theme.border;
+                        background: #000000;
+                        if App.has-frame: Image {
+                            width: 100%; height: 100%;
+                            source: App.frame;
+                            image-fit: contain;
+                            image-rendering: smooth;
+                        }
+                        if !App.has-frame: Text { text: "Carregando a tela de " + App.watching + "…"; color: #a2a4b5; font-size: 14px; }
+                        hover := TouchArea { double-clicked => { root.expanded = !root.expanded; } }
+                        Rectangle {
+                            x: parent.width - self.width - 10px; y: 10px;
+                            width: 44px; height: 44px; border-radius: 8px;
+                            background: #101116cc;
+                            Icon { icon: root.expanded ? Icons.shrink : Icons.expand; tint: #ffffff; }
+                            TouchArea { clicked => { root.expanded = !root.expanded; } mouse-cursor: pointer; }
+                            accessible-role: button;
+                            accessible-label: root.expanded ? "Sair da tela cheia" : "Tela cheia";
+                        }
+                        if !root.expanded || hover.has-hover: Rectangle {
+                            x: 10px; y: 10px; height: 28px; width: m.preferred-width + 20px; border-radius: 7px;
+                            background: #101116cc;
+                            m := Text { text: App.watching + "  ·  " + App.metrics; color: #ffffff; font-size: 12px; font-weight: 550; }
+                        }
+                    }
+                }
+
+                // Ninguém transmitindo: as pessoas ocupam o palco.
+                if App.watching-id == "" && !root.compact: VerticalLayout {
+                    alignment: center;
+                    spacing: 26px;
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 28px;
+                        for p in App.people: VerticalLayout {
+                            spacing: 10px;
+                            HorizontalLayout { alignment: center; Avatar { size: 92px; initials: p.initials; tone: p.tone; speaking: p.speaking; } }
+                            Label { text: p.name; horizontal-alignment: center; font-weight: 600; max-width: 130px; }
+                        }
+                    }
+                    Hint {
+                        horizontal-alignment: center;
+                        text: App.sharing ? "Sua tela está no ar." : App.people.length < 2 ? "Só você por aqui. Mande o convite para alguém entrar." : "Conversa aberta. Compartilhe a tela quando quiser.";
+                    }
+                }
+                if App.watching-id == "" && root.compact: People { }
+            }
+            if !root.compact && !root.expanded && root.show-people: Rectangle {
+                width: 290px;
+                People { }
+                Rectangle { x: 0; width: 1px; background: Theme.border; }
+            }
+        }
+        if root.compact && !root.expanded && App.watching-id != "": Rectangle { height: 230px; People { } }
+        if !root.expanded: Rectangle {
+            height: 88px;
+            background: Theme.surface;
+            Rectangle { y: 0; height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                alignment: center;
+                padding: 14px;
+                spacing: root.compact ? 6px : 10px;
+                property <length> w: root.compact ? (root.width - 28px - 4 * 6px) / 5 : 88px;
+                Control { width: w; icon: App.muted ? Icons.mic-off : Icons.mic; text: App.muted ? "Ativar mic" : "Microfone"; active: App.muted; clicked => { App.toggle-mute(); } }
+                Control { width: w; icon: App.deafened ? Icons.headphones-off : Icons.headphones; text: App.deafened ? "Ativar som" : "Som"; active: App.deafened; clicked => { App.toggle-deafen(); } }
+                Control { width: w; icon: App.sharing ? Icons.stop : Icons.share; text: App.sharing ? "Parar tela" : "Compartilhar"; accent: !App.sharing; active: App.sharing; clicked => { if (App.sharing) { App.stop-share(); } else { App.open-share(); } } }
+                Control { width: w; icon: root.compact ? Icons.link : Icons.users; text: root.compact ? "Convidar" : "Pessoas"; active: !root.compact && root.show-people; clicked => { if (root.compact) { App.modal = Modal.invite; } else { root.show-people = !root.show-people; } } }
+                Control { width: w; icon: Icons.phone-off; text: "Sair"; danger: true; clicked => { App.modal = Modal.leave; } }
+            }
+        }
+    }
+}

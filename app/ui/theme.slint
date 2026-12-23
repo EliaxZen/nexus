@@ -1,0 +1,53 @@
+// Cores e medidas do NEXUS. Quer mudar o visual? Comece por aqui.
+import "fonts/Geist.ttf";
+
+export global Theme {
+    in-out property <bool> light: false;
+    out property <color> bg: light ? #f8f8fc : #101116;
+    out property <color> surface: light ? #ffffff : #171920;
+    out property <color> surface-2: light ? #f2f2f8 : #1d2028;
+    out property <color> surface-3: light ? #e7e7f1 : #252833;
+    out property <color> border: light ? #e0e0e9 : #2b2d36;
+    out property <color> border-strong: light ? #c7c7d6 : #3a3d4a;
+    out property <color> text: light ? #20212c : #f4f4f8;
+    out property <color> muted: light ? #606478 : #a2a4b5;
+    out property <color> primary: light ? #7662db : #a89bfa;
+    out property <color> primary-hover: light ? #6650d0 : #bcb1ff;
+    out property <color> primary-text: light ? #ffffff : #171421;
+    out property <color> primary-soft: light ? #eeebff : #29243e;
+    out property <color> mint: light ? #0c936a : #42d6a4;
+    out property <color> danger: light ? #c53b50 : #e36775;
+    out property <color> danger-bg: light ? #c83e53 : #cc4058;
+    out property <length> radius: 12px;
+
+    // Cores de avatar: íris, azul, rosa, menta e âmbar.
+    out property <[color]> avatars: [#a89bfa, #8ab8f5, #eb9fbb, #6fdcb5, #f2c46d];
+}
+
+export global Icons {
+    out property <image> logo: @image-url("icons/logo.svg");
+    out property <image> home: @image-url("icons/home.svg");
+    out property <image> settings: @image-url("icons/settings.svg");
+    out property <image> plus: @image-url("icons/plus.svg");
+    out property <image> monitor: @image-url("icons/monitor.svg");
+    out property <image> share: @image-url("icons/share.svg");
+    out property <image> mic: @image-url("icons/mic.svg");
+    out property <image> mic-off: @image-url("icons/mic-off.svg");
+    out property <image> headphones: @image-url("icons/headphones.svg");
+    out property <image> headphones-off: @image-url("icons/headphones-off.svg");
+    out property <image> link: @image-url("icons/link.svg");
+    out property <image> copy: @image-url("icons/copy.svg");
+    out property <image> users: @image-url("icons/users.svg");
+    out property <image> user: @image-url("icons/user.svg");
+    out property <image> phone-off: @image-url("icons/phone-off.svg");
+    out property <image> expand: @image-url("icons/expand.svg");
+    out property <image> shrink: @image-url("icons/shrink.svg");
+    out property <image> sun: @image-url("icons/sun.svg");
+    out property <image> moon: @image-url("icons/moon.svg");
+    out property <image> x: @image-url("icons/x.svg");
+    out property <image> check: @image-url("icons/check.svg");
+    out property <image> info: @image-url("icons/info.svg");
+    out property <image> window: @image-url("icons/window.svg");
+    out property <image> stop: @image-url("icons/stop.svg");
+    out property <image> zap: @image-url("icons/zap.svg");
+}

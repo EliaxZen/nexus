@@ -1,0 +1,80 @@
+import { Theme, Icons } from "theme.slint";
+import { Button, Kind, Hint, Label, Title, Field, Card, Toggle, Choice, Avatar } from "widgets.slint";
+import { App } from "state.slint";
+import { Tones } from "home.slint";
+import { QualityOptions } from "dialogs.slint";
+import { AboutSlint } from "std-widgets.slint";
+
+component Section inherits Card {
+    in property <string> title;
+    in property <string> hint;
+    VerticalLayout {
+        padding: 22px;
+        spacing: 16px;
+        VerticalLayout {
+            spacing: 4px;
+            Title { text: root.title; font-size: 19px; }
+            if root.hint != "": Hint { text: root.hint; }
+        }
+        @children
+    }
+}
+
+export component SettingsPage inherits Flickable {
+    in property <bool> compact;
+    content-height: box.preferred-height;
+    box := VerticalLayout {
+        width: min(760px, root.width);
+        padding: root.compact ? 16px : 40px;
+        spacing: 18px;
+        Text { text: "Configurações"; color: Theme.text; font-size: 32px; font-weight: 700; letter-spacing: -1.2px; }
+
+        Section {
+            title: "Perfil";
+            hint: "Como você aparece nas salas.";
+            HorizontalLayout {
+                spacing: 16px;
+                VerticalLayout { alignment: center; Avatar { size: 56px; initials: App.my-initials; tone: App.my-tone; } }
+                VerticalLayout { alignment: center; Tones { } }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Field { text <=> App.my-name; placeholder: "Seu nome"; horizontal-stretch: 1; accepted => { App.save-profile(); } }
+                Button { text: "Salvar"; kind: Kind.primary; enabled: App.my-name != ""; clicked => { App.save-profile(); } }
+            }
+        }
+
+        Section {
+            title: "Áudio";
+            Choice { title: "Microfone"; options: App.inputs; columns: 1; current <=> App.input; chosen => { App.audio-changed(); } }
+            Choice { title: "Saída de som"; options: App.outputs; columns: 1; current <=> App.output; chosen => { App.audio-changed(); } }
+            Toggle { title: "Supressão de ruído"; hint: "Tira ventilador, teclado e barulho de fundo."; checked <=> App.noise; changed => { App.audio-changed(); } }
+        }
+
+        if !App.mobile: Section {
+            title: "Compartilhamento";
+            hint: "O que já vem marcado quando você transmite.";
+            QualityOptions { compact: root.compact; }
+        }
+
+        Section {
+            title: "Aparência";
+            Choice {
+                options: ["Obsidian · Escuro", "Snow · Claro"];
+                current: Theme.light ? 1 : 0;
+                chosen(i) => { App.set-theme(i == 1); }
+            }
+        }
+
+        Section {
+            title: "Atualizações";
+            hint: "Versão " + App.version + ". O app procura versões novas sozinho ao abrir.";
+            HorizontalLayout {
+                alignment: start;
+                Button { text: "Procurar agora"; clicked => { App.check-update(); } }
+            }
+            if App.update-status != "": Hint { text: App.update-status; }
+        }
+        HorizontalLayout { alignment: start; AboutSlint { width: 160px; height: 70px; } }
+    }
+}

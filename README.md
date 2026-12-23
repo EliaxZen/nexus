@@ -1,1 +1,53 @@
-# nexus
+# NEXUS
+
+Converse e compartilhe a tela em até 4K, com quantos FPS o seu monitor tiver. Salas por link, sem conta. Grátis e de código aberto, para **Windows** e **Android**.
+
+**[Baixar para Windows](https://github.com/EliaxZen/nexus/releases/latest/download/NEXUS-Windows.exe)** · **[Baixar para Android](https://github.com/EliaxZen/nexus/releases/latest/download/NEXUS-Android.apk)**
+
+Depois de instalado, o app avisa quando sai versão nova e se atualiza ali mesmo.
+
+## Como funciona
+
+1. Diga seu nome e crie uma sala.
+2. Mande o link. Quem abrir entra direto.
+3. Fale e compartilhe a tela.
+
+| | |
+|---|---|
+| **O que dá para transmitir** | Um monitor, uma janela, metade da tela ou o centro em 16:9, com ou sem o som do PC |
+| **Resolução** | Nativa, 4K, 1440p, 1080p ou 720p |
+| **FPS** | Máximo do monitor, 30, 60, 120, 144 ou 240 |
+| **Prioridade** | Automática, nitidez, fluidez ou taxa de bits manual, até 300 Mbps |
+| **No celular** | Falar, assistir e transmitir a tela do aparelho (sem o som interno) |
+
+### Por que é grátis
+
+Não existe servidor do NEXUS. Os aparelhos se ligam direto uns aos outros, com criptografia de ponta a ponta. Quando a rede não deixa, os dados passam, ainda cifrados, pelos retransmissores públicos do projeto [iroh](https://iroh.computer), que têm limite de velocidade.
+
+O preço disso é o upload: **quem transmite envia uma cópia para cada pessoa que assiste**. A 40 Mbps, três pessoas assistindo usam 120 Mbps. O app mostra a conta antes de começar. Por isso as salas funcionam melhor com até cinco pessoas.
+
+### O que pesa para 4K em muitos FPS
+
+- Placa de vídeo com codificador (NVIDIA, AMD ou Intel) e driver em dia. Sem ela, o processador faz o trabalho e 4K engasga.
+- Quem assiste também precisa de um aparelho que dê conta de mostrar 4K nesse ritmo.
+- Cabo de rede em vez de Wi-Fi, dos dois lados.
+
+### Privacidade
+
+O link é a chave da sala: quem tem o link entra. O código fica depois do `#`, parte que o navegador não envia a servidor nenhum. Numa conexão direta, os participantes conseguem ver o endereço IP uns dos outros. Nome, salas recentes e preferências ficam só no aparelho.
+
+## Quer mexer no código?
+
+Veja o [CONTRIBUTING.md](CONTRIBUTING.md). O visual inteiro está em [`app/ui`](app/ui) e dá para mudar cores e textos sem saber Rust.
+
+## O que vem depois
+
+- Quem assiste poder pedir uma qualidade menor
+- Desenhar o 4K direto na placa de vídeo
+- AV1
+- Som interno do Android na transmissão
+- iPhone, Mac e Linux
+
+## Licença
+
+[GPL-3.0-or-later](LICENSE). Interface feita com [Slint](https://slint.dev), vídeo com [FFmpeg](https://ffmpeg.org) e x264, fonte [Geist](app/ui/fonts/Geist-LICENSE.txt) (OFL).

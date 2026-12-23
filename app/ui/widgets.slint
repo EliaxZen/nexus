@@ -1,0 +1,303 @@
+import { Theme, Icons } from "theme.slint";
+
+export component Icon inherits Image {
+    in property <image> icon;
+    in property <color> tint: Theme.text;
+    source: icon;
+    colorize: tint;
+    width: 20px;
+    height: 20px;
+    image-fit: contain;
+}
+
+export component Label inherits Text {
+    color: Theme.text;
+    font-size: 14px;
+    overflow: elide;
+}
+export component Hint inherits Text {
+    color: Theme.muted;
+    font-size: 13px;
+    wrap: word-wrap;
+}
+export component Title inherits Text {
+    color: Theme.text;
+    font-size: 22px;
+    font-weight: 650;
+    letter-spacing: -0.6px;
+    wrap: word-wrap;
+}
+
+export enum Kind { primary, secondary, ghost, danger }
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <Kind> kind: Kind.secondary;
+    in property <bool> enabled: true;
+    callback clicked <=> touch.clicked;
+    property <color> fg: kind == Kind.primary ? Theme.primary-text : kind == Kind.danger ? #ffffff : Theme.text;
+
+    height: 44px;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    border-width: kind == Kind.secondary ? 1px : 0px;
+    border-color: Theme.border-strong;
+    opacity: enabled ? 1 : 0.5;
+    background: kind == Kind.primary ? (touch.has-hover ? Theme.primary-hover : Theme.primary) : kind == Kind.danger ? Theme.danger-bg : touch.has-hover ? Theme.surface-3 : kind == Kind.ghost ? transparent : Theme.surface;
+    animate background { duration: 120ms; }
+
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { touch.clicked(); }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == " ") { touch.clicked(); return accept; }
+            reject
+        }
+    }
+    if focus.has-focus: Rectangle {
+        x: -3px; y: -3px;
+        width: root.width + 6px; height: root.height + 6px;
+        border-radius: 11px; border-width: 2px; border-color: Theme.primary;
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; }
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px;
+        spacing: 9px;
+        alignment: center;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Icon { icon: root.icon; tint: root.fg; }
+        }
+        Text {
+            text: root.text;
+            color: root.fg;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    callback clicked <=> t.clicked;
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    background: t.has-hover ? Theme.surface-3 : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { t.clicked(); }
+    t := TouchArea { mouse-cursor: pointer; }
+    Icon { icon: root.icon; tint: Theme.muted; }
+}
+
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <int> max: 0;
+    callback accepted <=> input.accepted;
+    public function focus-input() { input.focus(); }
+    height: 46px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.primary : Theme.border-strong;
+    background: Theme.surface;
+    clip: true;
+    if input.text == "": Text {
+        x: 13px;
+        text: root.placeholder;
+        color: Theme.muted.with-alpha(0.7);
+        font-size: 15px;
+    }
+    input := TextInput {
+        x: 13px;
+        width: parent.width - 26px;
+        height: parent.height;
+        color: Theme.text;
+        font-size: 15px;
+        single-line: true;
+        vertical-alignment: center;
+        selection-background-color: Theme.primary;
+        selection-foreground-color: Theme.primary-text;
+        accessible-label: root.placeholder;
+    }
+}
+
+export component Avatar inherits Rectangle {
+    in property <string> initials;
+    in property <int> tone;
+    in property <length> size: 36px;
+    in property <bool> speaking;
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: Theme.avatars[tone];
+    border-width: speaking ? 3px : 0px;
+    border-color: Theme.mint;
+    Text {
+        text: root.initials;
+        color: #171421;
+        font-size: root.size * 0.36;
+        font-weight: 700;
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in-out property <bool> checked;
+    callback changed(bool);
+    function flip() { root.checked = !root.checked; root.changed(root.checked); }
+    accessible-role: switch;
+    accessible-label: title;
+    accessible-checked: checked;
+    accessible-action-default => { flip(); }
+    HorizontalLayout {
+        spacing: 16px;
+        padding-top: 6px; padding-bottom: 6px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Label { text: root.title; font-weight: 550; }
+            if root.hint != "": Hint { text: root.hint; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 46px; height: 26px; border-radius: 13px;
+                background: root.checked ? Theme.primary : Theme.surface-3;
+                animate background { duration: 120ms; }
+                Rectangle {
+                    x: root.checked ? 23px : 3px;
+                    width: 20px; height: 20px; border-radius: 10px;
+                    background: root.checked ? Theme.primary-text : Theme.muted;
+                    animate x { duration: 120ms; easing: ease-out; }
+                }
+            }
+        }
+    }
+    TouchArea { clicked => { root.flip(); } mouse-cursor: pointer; }
+}
+
+// Botões lado a lado; um escolhido. Quebra a linha em telas estreitas.
+export component Choice inherits VerticalLayout {
+    in property <string> title;
+    in property <[string]> options;
+    in-out property <int> current;
+    in property <int> columns: options.length;
+    callback chosen(int);
+    spacing: 8px;
+    if title != "": Label { text: root.title; font-weight: 550; }
+    Rectangle {
+        property <int> rows: ceil(root.options.length / root.columns);
+        property <length> gap: 6px;
+        property <length> cell: (self.width - gap * (root.columns - 1)) / root.columns;
+        height: rows * 40px + (rows - 1) * gap;
+        for o[i] in root.options: Rectangle {
+            property <bool> on: i == root.current;
+            x: mod(i, root.columns) * (parent.cell + parent.gap);
+            y: floor(i / root.columns) * (40px + parent.gap);
+            width: parent.cell;
+            height: 40px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: on ? Theme.primary : Theme.border;
+            background: on ? Theme.primary-soft : t.has-hover ? Theme.surface-3 : Theme.surface;
+            accessible-role: radio-button;
+            accessible-label: o;
+            accessible-checked: on;
+            accessible-action-default => { t.clicked(); }
+            t := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.current = i; root.chosen(i); }
+            }
+            Text {
+                width: parent.width - 8px;
+                horizontal-alignment: center;
+                overflow: elide;
+                text: o;
+                font-size: 13px;
+                font-weight: on ? 650 : 450;
+                color: on ? Theme.primary : Theme.text;
+            }
+        }
+    }
+}
+
+export component Card inherits Rectangle {
+    background: Theme.surface;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+}
+
+export component Brand inherits HorizontalLayout {
+    in property <bool> compact;
+    spacing: 10px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 34px; height: 34px; border-radius: 9px;
+            background: Theme.primary;
+            Icon { icon: Icons.logo; tint: Theme.primary-text; width: 21px; height: 21px; }
+        }
+    }
+    if !compact: Text {
+        text: "NEXUS";
+        color: Theme.text;
+        font-size: 22px;
+        font-weight: 750;
+        letter-spacing: -1px;
+        vertical-alignment: center;
+    }
+}
+
+export component Dialog inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> closable: true;
+    callback close();
+    background: #000000a8;
+    TouchArea { clicked => { if (root.closable) { root.close(); } } }
+    Rectangle {
+        width: min(560px, root.width - 24px);
+        height: min(content.preferred-height, root.height - 24px);
+        background: Theme.surface;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        clip: true;
+        TouchArea { }
+        Flickable {
+            content-width: self.width;
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                width: parent.width;
+                padding: 22px;
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        Title { text: root.title; }
+                        if root.subtitle != "": Hint { text: root.subtitle; }
+                    }
+                    if root.closable: VerticalLayout {
+                        alignment: start;
+                        IconButton { icon: Icons.x; label: "Fechar"; clicked => { root.close(); } }
+                    }
+                }
+                @children
+            }
+        }
+    }
+}

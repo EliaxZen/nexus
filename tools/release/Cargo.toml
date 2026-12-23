@@ -1,0 +1,10 @@
+[package]
+name = "nexus-release"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+minisign = "0.11"
+serde_json = "1"

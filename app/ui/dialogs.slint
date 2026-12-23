@@ -1,0 +1,153 @@
+import { Theme, Icons } from "theme.slint";
+import { Button, Kind, Hint, Label, Field, Icon, Toggle, Choice, Dialog } from "widgets.slint";
+import { App, Modal } from "state.slint";
+
+export component QualityOptions inherits VerticalLayout {
+    in property <bool> compact;
+    spacing: 16px;
+    Choice { title: "Resolução"; options: ["Nativa", "4K", "1440p", "1080p", "720p"]; columns: root.compact ? 3 : 5; current <=> App.resolution; chosen => { App.quality-changed(); } }
+    Choice { title: "Quadros por segundo"; options: ["Máximo", "30", "60", "120", "144", "240"]; columns: root.compact ? 3 : 6; current <=> App.fps; chosen => { App.quality-changed(); } }
+    Choice { title: "Prioridade"; options: ["Automática", "Nitidez", "Fluidez", "Manual"]; columns: root.compact ? 2 : 4; current <=> App.mode; chosen => { App.quality-changed(); } }
+    if App.mode == 3: Choice {
+        property <[int]> values: [10, 20, 40, 60, 100, 150, 200, 300];
+        title: "Taxa de bits (Mbps), por pessoa assistindo";
+        options: ["10", "20", "40", "60", "100", "150", "200", "300"];
+        columns: 4;
+        current: App.mbps <= 10 ? 0 : App.mbps <= 20 ? 1 : App.mbps <= 40 ? 2 : App.mbps <= 60 ? 3 : App.mbps <= 100 ? 4 : App.mbps <= 150 ? 5 : App.mbps <= 200 ? 6 : 7;
+        chosen(i) => { App.mbps = values[i]; App.quality-changed(); }
+    }
+    Toggle { title: "Transmitir o som do PC"; hint: "As vozes da chamada não entram, então ninguém ouve eco."; checked <=> App.share-audio; changed => { App.quality-changed(); } }
+}
+
+export component Dialogs inherits Rectangle {
+    in property <bool> compact;
+
+    if App.modal == Modal.create: Dialog {
+        title: "Criar uma sala";
+        subtitle: "Dê um nome ao seu espaço de conversa.";
+        close => { App.modal = Modal.none; }
+        init => { name.focus-input(); }
+        name := Field { placeholder: "Ex.: Sessão de estudos"; accepted => { App.create-room(self.text); } }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: "Cancelar"; clicked => { App.modal = Modal.none; } }
+            Button { text: "Criar e entrar"; kind: Kind.primary; clicked => { App.create-room(name.text); } }
+        }
+    }
+
+    if App.modal == Modal.invite: Dialog {
+        title: "Convide alguém";
+        subtitle: "Quem abrir o link entra direto na sala. Ele vale enquanto houver alguém dentro.";
+        close => { App.modal = Modal.none; }
+        Rectangle {
+            background: Theme.surface-2;
+            border-radius: 8px;
+            VerticalLayout {
+                padding: 14px;
+                Text { text: App.invite-link; color: Theme.muted; font-size: 12px; wrap: char-wrap; }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            if App.mobile: Button { text: "Enviar"; clicked => { App.send-invite(); } }
+            Button { text: "Copiar link"; icon: Icons.copy; kind: Kind.primary; clicked => { App.copy-invite(); } }
+        }
+    }
+
+    if App.modal == Modal.leave: Dialog {
+        title: "Sair da sala?";
+        subtitle: "Você sai da chamada" + (App.sharing ? " e a sua transmissão termina." : ".");
+        close => { App.modal = Modal.none; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: "Ficar"; clicked => { App.modal = Modal.none; } }
+            Button { text: "Sair"; kind: Kind.danger; clicked => { App.leave(); } }
+        }
+    }
+
+    if App.modal == Modal.share: Dialog {
+        title: "Compartilhar a tela";
+        subtitle: App.mobile ? "O Android vai pedir sua autorização antes de começar." : "Escolha um monitor ou uma janela.";
+        close => { App.modal = Modal.none; }
+        if !App.mobile: Rectangle {
+            height: min(236px, max(1, App.sources.length) * 58px);
+            clip: true;
+            Flickable {
+                content-height: list.preferred-height;
+                list := VerticalLayout {
+                    width: parent.width;
+                    spacing: 6px;
+                    for s[i] in App.sources: Rectangle {
+                        height: 52px;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: App.source == i ? Theme.primary : Theme.border;
+                        background: App.source == i ? Theme.primary-soft : st.has-hover ? Theme.surface-3 : Theme.surface-2;
+                        accessible-role: radio-button;
+                        accessible-label: s.title;
+                        accessible-checked: App.source == i;
+                        st := TouchArea { mouse-cursor: pointer; clicked => { App.source = i; App.area = 0; App.quality-changed(); } }
+                        HorizontalLayout {
+                            padding-left: 14px; padding-right: 14px;
+                            spacing: 12px;
+                            VerticalLayout { alignment: center; Icon { icon: s.window ? Icons.window : Icons.monitor; tint: App.source == i ? Theme.primary : Theme.muted; } }
+                            Label { text: s.title; vertical-alignment: center; horizontal-stretch: 1; font-weight: 550; }
+                            Hint { text: s.detail; vertical-alignment: center; wrap: no-wrap; }
+                        }
+                    }
+                }
+            }
+        }
+        if !App.mobile && App.sources.length > App.source && !App.sources[App.source].window: Choice {
+            title: "Área";
+            options: ["Tela inteira", "Metade esquerda", "Metade direita", "Centro 16:9"];
+            columns: root.compact ? 2 : 4;
+            current <=> App.area;
+            chosen => { App.quality-changed(); }
+        }
+        if !App.mobile: QualityOptions { compact: root.compact; }
+        if App.mobile: Choice { title: "Resolução"; options: ["Nativa", "4K", "1440p", "1080p", "720p"]; columns: 3; current <=> App.resolution; chosen => { App.quality-changed(); } }
+        if App.mobile: Choice { title: "Prioridade"; options: ["Automática", "Nitidez", "Fluidez"]; current <=> App.mode; chosen => { App.quality-changed(); } }
+        Rectangle {
+            background: Theme.surface-2;
+            border-radius: 8px;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 4px;
+                Label { text: App.share-plan; font-weight: 600; }
+                if App.share-warning != "": Hint { text: App.share-warning; }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: "Cancelar"; clicked => { App.modal = Modal.none; } }
+            Button { text: "Transmitir"; icon: Icons.share; kind: Kind.primary; clicked => { App.start-share(); } }
+        }
+    }
+
+    if App.modal == Modal.update: Dialog {
+        title: "Tem uma versão nova do NEXUS";
+        subtitle: "Versão " + App.update-version + ". Suas salas e preferências continuam aqui.";
+        closable: App.update-progress < 0;
+        close => { App.modal = Modal.none; }
+        if App.update-notes != "": Hint { text: App.update-notes; font-size: 14px; }
+        if App.update-progress >= 0: Rectangle {
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.surface-3;
+            clip: true;
+            Rectangle { x: 0; width: parent.width * clamp(App.update-progress, 0, 1); background: Theme.primary; border-radius: 4px; }
+        }
+        if App.update-status != "": Hint { text: App.update-status; }
+        if App.update-progress < 0: HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: "Agora não"; clicked => { App.skip-update(); } }
+            Button { text: "Atualizar agora"; kind: Kind.primary; clicked => { App.install-update(); } }
+        }
+    }
+}

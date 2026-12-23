@@ -1,0 +1,60 @@
+# Lança uma versão: mude `version` no Cargo.toml, escreva o NOTAS.md e rode este fluxo
+# (Actions > Lançar versão > Run workflow). Os apps instalados avisam sozinhos.
+name: Lançar versão
+on: { workflow_dispatch: {} }
+permissions: { contents: write }
+concurrency: { group: lancar }
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y nasm cmake pkg-config nsis mingw-w64 autoconf automake
+      - run: rustup target add x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        id: ff
+        with: { path: third_party/ffmpeg/windows, key: "ffmpeg-windows-${{ hashFiles('tools/build-ffmpeg.sh') }}" }
+      - if: steps.ff.outputs.cache-hit != 'true'
+        run: tools/build-ffmpeg.sh windows
+      - run: tools/pacote.sh windows
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/ }
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y nasm cmake pkg-config
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" > /dev/null
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - run: rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        id: ff
+        with: { path: third_party/ffmpeg/android, key: "ffmpeg-android-${{ hashFiles('tools/build-ffmpeg.sh') }}" }
+      - if: steps.ff.outputs.cache-hit != 'true'
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" tools/build-ffmpeg.sh android
+      - env:
+          NEXUS_KEYSTORE_B64: ${{ secrets.NEXUS_KEYSTORE_B64 }}
+          NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$NEXUS_KEYSTORE_B64" || { echo "Falta o segredo NEXUS_KEYSTORE_B64"; exit 1; }
+          echo "$NEXUS_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/nexus.jks"
+          NEXUS_KEYSTORE="$RUNNER_TEMP/nexus.jks" tools/pacote.sh android
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: dist/ }
+  publicar:
+    needs: [windows, android]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: { path: dist, merge-multiple: true }
+      - env:
+          NEXUS_SIGN_KEY: ${{ secrets.NEXUS_SIGN_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(tools/versao.sh)
+          tools/pacote.sh manifesto
+          gh release create "v$V" dist/* --title "NEXUS $V" --notes-file NOTAS.md --target "$GITHUB_SHA"

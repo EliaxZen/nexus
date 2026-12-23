@@ -1,0 +1,195 @@
+import { Theme, Icons } from "theme.slint";
+import { Button, Kind, Icon, IconButton, Label, Hint, Title, Field, Avatar, Card, Brand } from "widgets.slint";
+import { App, Page, Modal } from "state.slint";
+
+export component Tones inherits HorizontalLayout {
+    alignment: start;
+    spacing: 10px;
+    for c[i] in Theme.avatars: Rectangle {
+        width: 40px; height: 40px; border-radius: 20px;
+        border-width: 2px;
+        border-color: App.my-tone == i ? Theme.text : transparent;
+        accessible-role: radio-button;
+        accessible-label: "Cor " + (i + 1);
+        accessible-checked: App.my-tone == i;
+        Rectangle { width: 30px; height: 30px; border-radius: 15px; background: c; }
+        TouchArea { clicked => { App.my-tone = i; } mouse-cursor: pointer; }
+    }
+}
+
+export component WelcomePage inherits Flickable {
+    content-height: max(self.height, box.preferred-height);
+    box := VerticalLayout {
+        width: root.width;
+        height: max(root.height, self.preferred-height);
+        alignment: center;
+        padding: 20px;
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(400px, root.width - 40px);
+                spacing: 18px;
+                Brand { }
+                Text {
+                    text: "Mais perto.\nMais nítido.";
+                    color: Theme.text;
+                    font-size: 44px;
+                    font-weight: 750;
+                    letter-spacing: -2px;
+                }
+                Hint {
+                    font-size: 15px;
+                    text: "Converse e compartilhe a tela direto com quem importa. Sem conta, sem senha: só diga como quer ser chamado.";
+                }
+                name := Field {
+                    placeholder: "Seu nome";
+                    text <=> App.my-name;
+                    accepted => { if (App.my-name != "") { App.save-profile(); App.page = Page.home; } }
+                }
+                Tones { }
+                Button {
+                    text: "Começar";
+                    kind: Kind.primary;
+                    enabled: App.my-name != "";
+                    clicked => { App.save-profile(); App.page = Page.home; }
+                }
+            }
+        }
+    }
+}
+
+component CreateCard inherits Rectangle {
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.primary.with-alpha(0.55);
+    background: @linear-gradient(120deg, Theme.primary-soft 0%, Theme.surface 65%);
+    VerticalLayout {
+        padding: 24px;
+        spacing: 14px;
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: 46px; height: 46px; border-radius: 10px;
+                background: Theme.primary;
+                Icon { icon: Icons.plus; tint: Theme.primary-text; }
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            Title { text: "Criar uma sala"; }
+            Hint { text: "Comece uma conversa e convide quem quiser."; }
+        }
+        HorizontalLayout {
+            alignment: App.mobile ? stretch : start;
+            Button { text: "Criar sala"; kind: Kind.primary; horizontal-stretch: 1; clicked => { App.modal = Modal.create; } }
+        }
+    }
+}
+
+component JoinCard inherits Card {
+    VerticalLayout {
+        padding: 24px;
+        spacing: 14px;
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: 46px; height: 46px; border-radius: 10px;
+                background: Theme.surface-3;
+                border-width: 1px; border-color: Theme.border-strong;
+                Icon { icon: Icons.link; }
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            Title { text: "Entrar em uma sala"; }
+            Hint { text: "Já tem um convite? Cole o link ou o código."; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            code := Field {
+                placeholder: "Link do convite";
+                horizontal-stretch: 1;
+                accepted => { App.join(self.text); }
+            }
+            Button {
+                text: code.text == "" ? "Colar" : "Entrar";
+                clicked => {
+                    if (code.text == "") { code.text = App.pasted(); } else { App.join(code.text); }
+                }
+            }
+        }
+    }
+}
+
+export component HomePage inherits Flickable {
+    in property <bool> compact;
+    property <length> pad: compact ? 16px : 40px;
+    content-height: box.preferred-height;
+    box := VerticalLayout {
+        width: root.width;
+        padding: root.pad;
+        spacing: 28px;
+        VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: "Olá, " + App.my-name + "!";
+                color: Theme.text; font-size: 32px; font-weight: 700; letter-spacing: -1.2px;
+                overflow: elide;
+            }
+            Hint { text: "Vamos conversar?"; font-size: 15px; }
+        }
+        if root.compact: VerticalLayout { spacing: 14px; CreateCard { } JoinCard { } }
+        if !root.compact: HorizontalLayout {
+            spacing: 20px;
+            CreateCard { horizontal-stretch: 1; preferred-width: 100px; }
+            JoinCard { horizontal-stretch: 1; preferred-width: 100px; }
+        }
+        VerticalLayout {
+            spacing: 14px;
+            HorizontalLayout {
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    Title { text: "Salas recentes"; }
+                    Hint { text: "Volte de onde parou. O convite continua o mesmo."; }
+                }
+                if App.recent.length > 0: Button { text: "Limpar"; kind: Kind.ghost; clicked => { App.clear-recent(); } }
+            }
+            Card {
+                VerticalLayout {
+                    if App.recent.length == 0: VerticalLayout {
+                        padding: 28px;
+                        Hint { horizontal-alignment: center; text: "Nenhuma sala ainda. Crie uma para começar."; }
+                    }
+                    for r[i] in App.recent: Rectangle {
+                        height: 72px;
+                        if i > 0: Rectangle { y: 0; height: 1px; background: Theme.border; }
+                        HorizontalLayout {
+                            padding-left: 16px; padding-right: 16px;
+                            spacing: 14px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 40px; height: 40px; border-radius: 8px;
+                                    background: Theme.surface-3;
+                                    Icon { icon: Icons.monitor; tint: Theme.muted; }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Label { text: r.name; font-weight: 600; font-size: 15px; }
+                                Hint { text: r.when; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Button { text: "Entrar"; clicked => { App.join-recent(i); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

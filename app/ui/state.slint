@@ -1,0 +1,94 @@
+// Tudo que o Rust mostra na tela e tudo que a tela pede ao Rust.
+export struct Person {
+    id: string,
+    name: string,
+    initials: string,
+    tone: int,
+    me: bool,
+    muted: bool,
+    sharing: bool,
+    speaking: bool,
+    status: string,
+}
+export struct RecentRoom { name: string, when: string }
+export struct SourceItem { title: string, detail: string, window: bool }
+
+export enum Page { welcome, home, settings, room }
+export enum Modal { none, create, invite, share, update, leave }
+
+export global App {
+    in-out property <Page> page: Page.welcome;
+    in-out property <Modal> modal: Modal.none;
+    in property <bool> mobile;
+    in property <string> version;
+    in property <string> toast;
+    in property <bool> toast-error;
+    // Mensagem enquanto conecta; vazia = livre.
+    in property <string> busy;
+
+    in-out property <string> my-name;
+    in-out property <string> my-initials;
+    in-out property <int> my-tone;
+    in property <[RecentRoom]> recent;
+
+    // Sala
+    in property <string> room-name;
+    in property <string> invite-link;
+    in property <[Person]> people;
+    in property <bool> muted;
+    in property <bool> deafened;
+    in property <bool> sharing;
+    in property <string> connection;
+    in property <image> frame;
+    in property <bool> has-frame;
+    in property <string> watching;
+    in property <string> watching-id;
+    in property <string> metrics;
+
+    // Compartilhar
+    in property <[SourceItem]> sources;
+    in-out property <int> source: 0;
+    in-out property <int> area;
+    in-out property <int> resolution;
+    in-out property <int> fps;
+    in-out property <int> mode;
+    in-out property <float> mbps: 40;
+    in-out property <bool> share-audio: true;
+    in property <string> share-plan;
+    in property <string> share-warning;
+
+    // Som
+    in property <[string]> inputs;
+    in property <[string]> outputs;
+    in-out property <int> input;
+    in-out property <int> output;
+    in-out property <bool> noise: true;
+
+    // Atualização
+    in property <string> update-version;
+    in property <string> update-notes;
+    in property <float> update-progress: -1;
+    in property <string> update-status;
+
+    callback save-profile();
+    callback set-theme(bool);
+    callback create-room(string);
+    callback join(string);
+    callback join-recent(int);
+    callback clear-recent();
+    callback leave();
+    callback toggle-mute();
+    callback toggle-deafen();
+    callback open-share();
+    callback quality-changed();
+    callback start-share();
+    callback stop-share();
+    callback watch(string);
+    callback copy-invite();
+    callback send-invite();
+    callback audio-changed();
+    callback check-update();
+    callback install-update();
+    callback skip-update();
+    callback pasted() -> string;
+}

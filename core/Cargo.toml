@@ -1,0 +1,31 @@
+[package]
+name = "nexus-core"
+description = "Rede, voz, vídeo e atualização do NEXUS"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+bytes = "1"
+cpal = "0.18"
+data-encoding = "2"
+iroh = "1.7"
+rustls-pki-types = "1"
+minisign-verify = "0.3"
+opus = "0.4"
+postcard = { version = "1", features = ["use-std"] }
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sonora = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util"] }
+tracing = "0.1"
+ureq = "3"
+
+[target.'cfg(windows)'.dependencies]
+wasapi = "0.28"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Graphics_Dwm"] }
+
+[build-dependencies]
+cc = "1"
