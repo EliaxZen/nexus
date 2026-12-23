@@ -5,7 +5,17 @@ on:
   workflow_dispatch: {}
   push:
     branches: [main]
-    paths: [".github/workflows/pacotes.yml", "tools/**", "packaging/**", "android/**", "Cargo.lock"]
+    paths: &partes
+      - ".github/workflows/pacotes.yml"
+      - "tools/**"
+      - "packaging/**"
+      - "android/**"
+      - "core/**"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+  # O teste em Windows de verdade pega o que o Linux não vê, antes de juntar.
+  pull_request:
+    paths: *partes
 permissions: { contents: read }
 jobs:
   windows:
