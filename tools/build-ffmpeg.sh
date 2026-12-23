@@ -51,20 +51,26 @@ linux)
   ff --pkg-config-flags=--static --enable-libx264 --enable-encoder=libx264;;
 windows)
   P=x86_64-w64-mingw32
-  # Cabeçalhos novos do mingw-w64: a captura Windows.Graphics.Capture precisa deles.
+  # A captura Windows.Graphics.Capture precisa de cabeçalhos que o mingw-w64 do sistema não tem. Só os dela vêm
+  # da versão nova: os da biblioteca C precisam ser da mesma versão que a biblioteca. Já misturamos os dois, e o
+  # swprintf recebia o tamanho no lugar do texto: toda transmissão derrubava o app (0.1.0 e 0.2.0).
   at mingw-w64 https://github.com/mingw-w64/mingw-w64 $MINGW
   rm -rf mh mingw-inc; mkdir mh; (cd mh && ../mingw-w64/mingw-w64-headers/configure --host=$P --prefix="$W/mingw-inc" --with-default-msvcrt=msvcrt >/dev/null && make install >/dev/null)
+  rm -rf winrt-inc; mkdir winrt-inc; cp mingw-inc/include/windows.*.h mingw-inc/include/dispatcherqueue.h winrt-inc/
   at nv-codec-headers https://github.com/FFmpeg/nv-codec-headers $NVENC
   make -s -C nv-codec-headers install PREFIX="$OUT" >/dev/null
   at AMF https://github.com/GPUOpen-LibrariesAndSDKs/AMF $AMF amf/public/include
   mkdir -p "$OUT/include"; rm -rf "$OUT/include/AMF"; cp -r AMF/amf/public/include "$OUT/include/AMF"
   x264 --host=$P --cross-prefix=$P-
   ff --arch=x86_64 --target-os=mingw32 --cross-prefix=$P- --pkg-config=pkg-config --pkg-config-flags=--static \
-     --extra-cflags="-isystem $W/mingw-inc/include -I$OUT/include -D_WIN32_WINNT=0x0A00 -DNTDDI_VERSION=0x0A00000C" \
-     --extra-cxxflags="-isystem $W/mingw-inc/include -I$OUT/include -D_WIN32_WINNT=0x0A00 -DNTDDI_VERSION=0x0A00000C" \
+     --extra-cflags="-isystem $W/winrt-inc -I$OUT/include -D_WIN32_WINNT=0x0A00 -DNTDDI_VERSION=0x0A00000C" \
+     --extra-cxxflags="-isystem $W/winrt-inc -I$OUT/include -D_WIN32_WINNT=0x0A00 -DNTDDI_VERSION=0x0A00000C" \
      --enable-w32threads --enable-d3d11va --enable-dxva2 --enable-ffnvcodec --enable-nvenc --enable-amf --enable-mediafoundation \
      --enable-libx264 --enable-encoder=libx264,h264_nvenc,hevc_nvenc,h264_amf,hevc_amf,h264_mf,hevc_mf \
      --enable-hwaccel=h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2 --enable-filter=gfxcapture,ddagrab,scale_d3d11
+  if { ${P}-nm "$OUT"/lib/*.a 2>/dev/null || true; } | grep -E ' U __mingw_v?swprintf$'; then
+    echo "ERRO: swprintf sem tamanho; os cabeçalhos da biblioteca C não são os do sistema."; exit 1
+  fi
   grep -E 'CONFIG_(GFXCAPTURE|DDAGRAB|SCALE_D3D11)_FILTER' config_components.h ;;
 android|android-x86_64)
   if [ "$T" = android ]; then A=aarch64; X=(); else A=x86_64; X=(--disable-x86asm); fi

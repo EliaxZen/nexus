@@ -7,10 +7,15 @@ O aviso foi `Trojan:Win32/Bearfoos.A!ml`. O final `!ml` indica que um modelo est
 | Pergunta | Resposta |
 |---|---|
 | O instalador publicado saiu do nosso CI? | **Sim.** O da página de versões é idêntico, byte a byte, ao do GitHub Actions |
-| 0.1.0 | `2cd4a065e3180b28e1447b928b7d273cdfeb0c15ec01354952c90885d5effff8` |
-| 0.2.0 | `897aa2f6cc66f84f389cf702b4d34bd04502bd0d3555c193042491164ed4aabe` |
 | As partes em C eram conferidas? | **Não.** x264, AMF, NVENC e mingw vinham da versão do dia. Agora têm commit fixo, e o FFmpeg tem SHA-256 conferido |
 | E as em Rust? | O `Cargo.lock` fixa cada uma por SHA-256. O CI passou a procurar falhas conhecidas nelas |
+
+SHA-256 dos arquivos publicados:
+
+| Versão | Instalador `NEXUS-Windows.exe` | Programa `nexus.exe` |
+|---|---|---|
+| 0.1.0 | `2cd4a065e3180b28e1447b928b7d273cdfeb0c15ec01354952c90885d5effff8` | `ac3c208c4b29d67ffaadeded2c2485d80ee5c0ed56c9cb63d563a89a3e982282` |
+| 0.2.0 | `897aa2f6cc66f84f389cf702b4d34bd04502bd0d3555c193042491164ed4aabe` | `c2bce2d471c49d625d8788e79be7725b0d40a98f8941b27bf7ae9d17d40121c5` |
 
 Falta saber se o arquivo no computador afetado é um desses. Compare no PowerShell:
 
@@ -18,11 +23,11 @@ Falta saber se o arquivo no computador afetado é um desses. Compare no PowerShe
 Get-FileHash "$env:LOCALAPPDATA\Programs\NEXUS\nexus.exe", "$env:USERPROFILE\Downloads\NEXUS-Windows.exe"
 ```
 
-O segundo tem que bater com a tabela. O primeiro é o programa de dentro do instalador; o valor aparece no teste em Windows do CI (`teste-windows`).
+Se algum não bater com a tabela, não abra o arquivo e avise.
 
 ### O que o Defender diz hoje
 
-Em 23/12/2026, com as assinaturas 1.467.141.0, a verificação sob demanda num Windows Server 2025 não encontrou ameaça no pacote novo, nem no instalador nem no `nexus.exe`. Ela **não** é igual à do seu PC: lá a proteção em tempo real também consulta a nuvem e observa o que o programa faz ao rodar, e é daí que costuma vir um `!ml`.
+Em 23/12/2026, com as assinaturas 1.467.141.0, a verificação sob demanda num Windows Server 2025 não encontrou ameaça no pacote novo nem nos instaladores da 0.1.0 e da 0.2.0. Ela **não** é igual à do seu PC: lá a proteção em tempo real também consulta a nuvem e observa o que o programa faz ao rodar, e é daí que costuma vir um `!ml`.
 
 ## O que o projeto faz
 

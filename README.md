@@ -33,6 +33,10 @@ O preço disso é o upload: **quem transmite envia uma cópia para cada pessoa q
 - Quem assiste também precisa de um aparelho que dê conta de mostrar 4K nesse ritmo.
 - Cabo de rede em vez de Wi-Fi, dos dois lados.
 
+### O app fechava ao transmitir no Windows?
+
+Era um defeito nosso, presente na 0.1.0 e na 0.2.0. A causa e a correção estão em [docs/falha-ao-transmitir.md](docs/falha-ao-transmitir.md).
+
 ### O antivírus acusou o app?
 
 Pode ser engano, mas confira antes: cada versão traz o `SHA256SUMS.txt` e um atestado de que saiu deste repositório. O passo a passo está em [docs/defender.md](docs/defender.md). Não desligue o antivírus nem crie exclusões.
