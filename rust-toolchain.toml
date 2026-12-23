@@ -1,0 +1,4 @@
+# Versão fixa: o mesmo código precisa gerar o mesmo executável aqui e no CI.
+[toolchain]
+channel = "1.97.0"
+profile = "minimal"
