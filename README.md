@@ -18,7 +18,8 @@ Depois de instalado, o app avisa quando sai versão nova e se atualiza ali mesmo
 | **Resolução** | Nativa, 4K, 1440p, 1080p ou 720p |
 | **FPS** | Máximo do monitor, 30, 60, 120, 144 ou 240 |
 | **Prioridade** | Automática, nitidez, fluidez ou taxa de bits manual, até 300 Mbps |
-| **No celular** | Falar, assistir e transmitir a tela do aparelho (sem o som interno) |
+| **Som** | Volume de cada pessoa, da tela e do microfone; tira o ruído e deixa só a voz; filtros, equalizador e avisos |
+| **No celular** | Falar, assistir e transmitir a tela com o som dos apps (Android 10 ou mais novo) |
 
 ### Por que é grátis
 
@@ -34,18 +35,17 @@ O preço disso é o upload: **quem transmite envia uma cópia para cada pessoa q
 
 ### Privacidade
 
-O link é a chave da sala: quem tem o link entra. O código fica depois do `#`, parte que o navegador não envia a servidor nenhum. Numa conexão direta, os participantes conseguem ver o endereço IP uns dos outros. Nome, salas recentes e preferências ficam só no aparelho.
+O link é a chave da sala: quem tem o link entra. O código fica depois do `#`, parte que o navegador não envia a servidor nenhum. Numa conexão direta, os participantes conseguem ver o endereço IP uns dos outros. Nome, salas recentes, preferências e o volume que você deu a cada pessoa ficam só no aparelho. Os atalhos do Windows só consultam as teclas que você escolheu, e só durante a chamada.
 
 ## Quer mexer no código?
 
-Veja o [CONTRIBUTING.md](CONTRIBUTING.md). O visual inteiro está em [`app/ui`](app/ui) e dá para mudar cores e textos sem saber Rust.
+Veja o [CONTRIBUTING.md](CONTRIBUTING.md). As escolhas de áudio, com medições, estão em [docs/audio.md](docs/audio.md). O visual inteiro está em [`app/ui`](app/ui) e dá para mudar cores e textos sem saber Rust.
 
 ## O que vem depois
 
 - Quem assiste poder pedir uma qualidade menor
 - Desenhar o 4K direto na placa de vídeo
 - AV1
-- Som interno do Android na transmissão
 - iPhone, Mac e Linux
 
 ## Licença

@@ -15,6 +15,8 @@ pub fn devices() -> (Vec<String>, Vec<String>) {
 }
 
 fn on_error(what: &'static str, lost: Arc<AtomicBool>) -> impl FnMut(cpal::Error) + Send + 'static {
+    // Alguns drivers repetem a mesma queixa centenas de vezes por segundo.
+    let mut told = None;
     move |e| match e.kind() {
         cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated => {
             tracing::info!("{what} trocou: {e}");
@@ -22,7 +24,11 @@ fn on_error(what: &'static str, lost: Arc<AtomicBool>) -> impl FnMut(cpal::Error
         }
         // Falta pontual de som e prioridade negada não param nada.
         cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied => tracing::debug!("{what}: {e}"),
-        _ => tracing::warn!("{what}: {e}"),
+        k if told != Some(k) => {
+            told = Some(k);
+            tracing::warn!("{what}: {e}");
+        }
+        _ => {}
     }
 }
 

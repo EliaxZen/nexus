@@ -1,8 +1,11 @@
-Primeira versão do NEXUS para Windows e Android.
+Som novo no Windows e no Android.
 
-- Salas por link, sem conta.
-- Voz com supressão de ruído e cancelamento de eco.
-- Tela, janela ou parte da tela, com até 4K e o FPS máximo do monitor.
-- O app se atualiza sozinho.
+- Volume de cada pessoa, do som da tela e do seu microfone, sem sair da sala. Toque em alguém para ajustar.
+- Tira teclado, ventilador e TV ao fundo e deixa só a voz.
+- Volume automático que agora funciona de verdade: quem fala baixo fica audível.
+- Internet ruim corta bem menos a conversa.
+- Falar só ao apertar, filtros de voz, equalizador, avisos sonoros e teste de microfone.
+- No celular: escolha entre alto-falante, ouvido, fone e Bluetooth, botões na notificação e o som dos apps junto com a tela.
+- No Windows: atalhos com o app em segundo plano e som só da janela transmitida.
 
-É a primeira versão: ainda não passou por muitos aparelhos. Se algo falhar, conte em https://github.com/EliaxZen/nexus/issues com o modelo do celular ou da placa de vídeo.
+Quem ainda está na 0.1.0 continua conversando com quem atualizou. Se algo falhar, conte em https://github.com/EliaxZen/nexus/issues com o modelo do celular ou da placa de som.

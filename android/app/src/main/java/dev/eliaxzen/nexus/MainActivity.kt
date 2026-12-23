@@ -19,7 +19,8 @@ import kotlin.math.roundToInt
 
 /** A tela é toda desenhada pelo Rust. Aqui fica só o que o Android exige em Java/Kotlin. */
 class MainActivity : NativeActivity() {
-    private var share = IntArray(4)
+    private var share = IntArray(5)
+    private val sound by lazy { Sound(applicationContext) }
 
     override fun onCreate(state: Bundle?) {
         Native // carrega a biblioteca antes de a NativeActivity chamá-la
@@ -38,7 +39,10 @@ class MainActivity : NativeActivity() {
 
     override fun onDestroy() {
         // Fechou o app nos recentes: a chamada termina junto.
-        if (isFinishing) stopService(Intent(this, CallService::class.java))
+        if (isFinishing) {
+            sound.stop()
+            stopService(Intent(this, CallService::class.java))
+        }
         super.onDestroy()
     }
 
@@ -63,9 +67,12 @@ class MainActivity : NativeActivity() {
         runOnUiThread {
             if (on) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                sound.start()
                 if (missing.isEmpty()) CallService.call(this) else requestPermissions(missing.toTypedArray(), ASK_MIC)
             } else {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                sound.stop()
+                volumeControlStream = sound.stream()
                 stopService(Intent(this, CallService::class.java))
             }
         }
@@ -79,6 +86,18 @@ class MainActivity : NativeActivity() {
         Native.micReady()
     }
 
+    fun routes(): IntArray = sound.list()
+
+    fun useRoute(kind: Int): Boolean {
+        val call = sound.use(kind)
+        runOnUiThread { volumeControlStream = sound.stream() }
+        return call
+    }
+
+    fun innerSound() = Build.VERSION.SDK_INT >= 29
+
+    fun callState(room: String, muted: Boolean, deafened: Boolean) = runOnUiThread { CallService.state(room, muted, deafened) }
+
     @Suppress("DEPRECATION")
     fun display(): IntArray {
         val p = Point()
@@ -86,8 +105,8 @@ class MainActivity : NativeActivity() {
         return intArrayOf(p.x, p.y, windowManager.defaultDisplay.refreshRate.roundToInt())
     }
 
-    fun startShare(width: Int, height: Int, fps: Int, bitrate: Int) = runOnUiThread {
-        share = intArrayOf(width, height, fps, bitrate)
+    fun startShare(width: Int, height: Int, fps: Int, bitrate: Int, withSound: Int) = runOnUiThread {
+        share = intArrayOf(width, height, fps, bitrate, withSound)
         startActivityForResult(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent(), ASK_SCREEN)
     }
 
