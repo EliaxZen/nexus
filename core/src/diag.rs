@@ -41,6 +41,17 @@ pub fn start(dir: &Path) -> Option<Fall> {
     fs::remove_file(dir.join("queda.txt")).ok();
     let now = File::create(dir.join("andamento")).ok();
     DIAG.set(Diag { log: Mutex::new(open(&dir)), now: Mutex::new(now), open: Mutex::default(), system: Mutex::default(), dir }).ok();
+    watch();
+    (!stage.is_empty() || !cause.is_empty()).then_some(Fall { stage, cause })
+}
+
+/// Começo da anotação de queda do processo de transmissão.
+pub const FELL: &str = "queda: ";
+/// O mesmo aviso de queda, no processo de transmissão ([`crate::sender`]).
+pub fn start_child() {
+    watch();
+}
+fn watch() {
     std::panic::set_hook(Box::new(|p| {
         let what = p.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
         let at = p.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
@@ -48,7 +59,6 @@ pub fn start(dir: &Path) -> Option<Fall> {
         fell(&format!("panic em {at} (thread {}): {what}\n{}", t.name().unwrap_or("?"), native::stack()));
     }));
     native::watch();
-    (!stage.is_empty() || !cause.is_empty()).then_some(Fall { stage, cause })
 }
 
 /// Fechou direito: na próxima vez não há o que perguntar.
@@ -95,7 +105,10 @@ fn mark(change: impl FnOnce(&mut Vec<(u32, String)>)) {
 
 /// Pode ser chamado com o processo já condenado: não usa o registro normal nem espera trava.
 fn fell(text: &str) {
-    let Some(d) = DIAG.get() else { return };
+    let Some(d) = DIAG.get() else {
+        // Processo de transmissão: quem anota é o app, que lê isto.
+        return drop(writeln!(io::stderr(), "{FELL}{}", clean(text)));
+    };
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(d.dir.join("queda.txt")) {
         writeln!(f, "{}", clean(text)).ok();
     }
@@ -348,15 +361,20 @@ mod native {
     }
 }
 
-/// Derruba o app de propósito, para testar o relatório. `NEXUS_QUEDA=panic|nativa|thread|fora`.
+pub(crate) fn segfault() {
+    unsafe { std::ptr::dangling_mut::<u32>().wrapping_byte_add(64).write_volatile(1) }
+}
+
+/// Derruba o app de propósito, para testar o relatório. `NEXUS_QUEDA=panic|nativa|thread|fora`; com
+/// `abrir:CODIFICADOR` ou `quadro:CODIFICADOR`, só o processo de transmissão ([`crate::sender`]).
 pub fn fall_on_purpose() {
     match std::env::var("NEXUS_QUEDA").as_deref() {
         Ok("panic") => panic!("queda de teste"),
         Ok("nativa") => {
             let _s = risky("queda de teste");
-            unsafe { std::ptr::dangling_mut::<u32>().wrapping_byte_add(64).write_volatile(1) }
+            segfault()
         }
-        Ok("thread") => drop(std::thread::spawn(|| unsafe { std::ptr::dangling_mut::<u32>().wrapping_byte_add(64).write_volatile(1) }).join()),
+        Ok("thread") => drop(std::thread::spawn(segfault).join()),
         Ok("fora") => {
             std::mem::forget(risky("queda de teste"));
             std::process::exit(9)

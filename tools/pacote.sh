@@ -6,6 +6,12 @@ V=$(tools/versao.sh)
 case ${1:?} in
 windows)
   export CARGO_TARGET_DIR=target/win; T=x86_64-pc-windows-gnu
+  # Sem caminhos nem datas no arquivo. Entre duas montagens só muda a ordem da lista de DLLs, que é do ligador.
+  export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
+  C=${CARGO_HOME:-$HOME/.cargo}
+  export RUSTFLAGS="--remap-path-prefix=$PWD=nexus --remap-path-prefix=$C=cargo -C link-arg=-Wl,--no-insert-timestamp"
+  export CFLAGS_x86_64_pc_windows_gnu="-ffile-prefix-map=$PWD=nexus -ffile-prefix-map=$C=cargo"
+  export CXXFLAGS_x86_64_pc_windows_gnu=$CFLAGS_x86_64_pc_windows_gnu
   cargo build --locked --release -p nexus-app --bin nexus --target $T
   makensis -V2 -DVERSION="$V" -DEXE="$PWD/target/win/$T/release/nexus.exe" -DOUT="$PWD/dist/NEXUS-Windows.exe" packaging/nexus.nsi ;;
 android)

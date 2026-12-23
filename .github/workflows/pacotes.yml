@@ -5,7 +5,17 @@ on:
   workflow_dispatch: {}
   push:
     branches: [main]
-    paths: [".github/workflows/pacotes.yml", "tools/**", "packaging/**", "android/**", "Cargo.lock"]
+    paths: &partes
+      - ".github/workflows/pacotes.yml"
+      - "tools/**"
+      - "packaging/**"
+      - "android/**"
+      - "core/**"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+  # O teste em Windows de verdade pega o que o Linux não vê, antes de juntar.
+  pull_request:
+    paths: *partes
 permissions: { contents: read }
 jobs:
   windows:
@@ -23,6 +33,22 @@ jobs:
       - run: tools/pacote.sh windows
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist/ }
+  # O .exe de lançamento num Windows de verdade. A máquina não tem placa de vídeo: aqui se confere a captura,
+  # o x264, o processo separado e o que o Defender acha do arquivo, não os drivers.
+  windows-real:
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: tools }
+      - uses: actions/download-artifact@v5
+        with: { name: windows, path: dist }
+      - shell: pwsh
+        run: tools/testar-windows.ps1 dist/NEXUS-Windows.exe
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: teste-windows, path: teste/ }
   android:
     runs-on: ubuntu-24.04
     steps:
@@ -30,7 +56,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y nasm cmake pkg-config
       - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" > /dev/null
       - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: 21 }
+        with: { distribution: temurin, java-version: 21, cache: gradle, cache-dependency-path: "android/**/*.gradle.kts" }
       - run: rustup target add aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
       - uses: actions/cache@v4

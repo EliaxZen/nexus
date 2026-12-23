@@ -67,7 +67,7 @@ async fn voz_tela_e_saida() {
     // Transmissão real de ponta a ponta.
     let q = Quality { resolution: Resolution::P720, fps: 30, ..Default::default() };
     let r2 = ra.clone();
-    let share = tokio::task::spawn_blocking(move || Sharing::start(r2, sources().remove(0), Area::Full, q, || ())).await.unwrap().unwrap();
+    let share = tokio::task::spawn_blocking(move || Sharing::start(env!("CARGO_BIN_EXE_transmissor-de-teste").as_ref(), r2, sources().remove(0), Area::Full, q, |_| ())).await.unwrap().unwrap();
     until(&mut eb, |e| matches!(e, Event::State { state, .. } if state.share.is_some())).await;
     assert_eq!(ra.viewers(), 0);
     rb.watch(a.id(), true);

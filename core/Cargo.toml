@@ -4,6 +4,19 @@ description = "Rede, voz, vídeo e atualização do NEXUS"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+autotests = false
+
+# Só para os testes: o processo de transmissão sem o app em volta.
+[[bin]]
+name = "transmissor-de-teste"
+path = "tests/transmissor.rs"
+test = false
+
+[[test]]
+name = "sala"
+
+[[test]]
+name = "transmissao"
 
 [dependencies]
 anyhow = "1"

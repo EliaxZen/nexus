@@ -8,8 +8,14 @@
 #include <libavutil/opt.h>
 #include <libavutil/time.h>
 #include <libswscale/swscale.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
+#define COBJMACROS
+#include <d3d11.h>
+#include <libavutil/hwcontext_d3d11va.h>
+#endif
 #ifdef __ANDROID__
 #include <libavcodec/jni.h>
 void nx_set_jvm(void *vm) { av_jni_set_java_vm(vm, NULL); }
@@ -24,11 +30,52 @@ typedef struct NxEnc {
     int64_t t0, last_pts;
 } NxEnc;
 
+/* A primeira queixa do FFmpeg desde a última tentativa: é ela que diz a causa ("Failed to create Direct3D device
+ * (887a0004)"); o código de erro sozinho costuma ser só "Unknown error". */
+static char first_err[160];
+static void on_log(void *ctx, int level, const char *fmt, va_list args) {
+    if (level <= AV_LOG_ERROR && !first_err[0]) {
+        va_list copy;
+        va_copy(copy, args);
+        vsnprintf(first_err, sizeof first_err, fmt, copy);
+        va_end(copy);
+        first_err[strcspn(first_err, "\r\n")] = 0;
+    }
+    av_log_default_callback(ctx, level, fmt, args);
+}
+
 static void put_err(char *out, int n, const char *what, int code) {
     char b[128] = "";
     if (code < 0) av_strerror(code, b, sizeof b);
-    snprintf(out, n, "%s: %s", what, b);
+    snprintf(out, n, first_err[0] ? "%s: %s; %s" : "%s: %s", what, b, first_err);
 }
+
+#ifdef _WIN32
+/* A placa de vídeo para capturar. Sem driver (PC recém-formatado, máquina virtual), usa o desenho por software do Windows. */
+static AVBufferRef *open_gpu(const char *codec) {
+    AVBufferRef *d = NULL;
+    if (av_hwdevice_ctx_create(&d, AV_HWDEVICE_TYPE_D3D11VA, NULL, NULL, 0) >= 0) return d;
+    if (strcmp(codec, "libx264")) return NULL;
+    /* O FFmpeg só cria dispositivos com vídeo por hardware; este é criado aqui e entregue a ele. */
+    ID3D11Device *dev = NULL;
+    HRESULT hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_WARP, NULL, D3D11_CREATE_DEVICE_BGRA_SUPPORT, NULL, 0, D3D11_SDK_VERSION, &dev, NULL, NULL);
+    if (FAILED(hr)) return NULL;
+    d = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA);
+    if (!d) { ID3D11Device_Release(dev); return NULL; }
+    AVD3D11VADeviceContext *c = ((AVHWDeviceContext *)d->data)->hwctx;
+    c->device = dev; /* passa a ser do FFmpeg */
+    ID3D11Device_GetImmediateContext(dev, &c->device_context);
+    /* Sem as interfaces de vídeo ele recusa o dispositivo, embora capturar e copiar não as usem. Quem as usa é o
+     * scale_d3d11 e os codificadores da placa, barrados acima. O que vai aqui só é liberado no fim. */
+    ID3D11Device_AddRef(dev);
+    c->video_device = (ID3D11VideoDevice *)dev;
+    ID3D11DeviceContext_AddRef(c->device_context);
+    c->video_context = (ID3D11VideoContext *)c->device_context;
+    int r = av_hwdevice_ctx_init(d);
+    if (r < 0) { av_log(NULL, AV_LOG_ERROR, "video por software recusado (%d)\n", r); av_buffer_unref(&d); }
+    return d;
+}
+#endif
 
 void nx_enc_close(NxEnc *e) {
     if (!e) return;
@@ -47,6 +94,7 @@ NxEnc *nx_enc_open(const char *filter, const char *codec, const char *opts, int6
     NxEnc *e = av_mallocz(sizeof *e);
     AVFilterInOut *in = NULL, *out = NULL;
     AVDictionary *d = NULL;
+    first_err[0] = 0;
     const AVCodec *c = avcodec_find_encoder_by_name(codec);
     if (!c) { put_err(err, errn, "codificador ausente", 0); goto fail; }
     e->frame = av_frame_alloc(); e->last = av_frame_alloc(); e->pkt = av_packet_alloc();
@@ -58,6 +106,17 @@ NxEnc *nx_enc_open(const char *filter, const char *codec, const char *opts, int6
     in->name = av_strdup("out"); in->filter_ctx = e->sink; in->pad_idx = 0; in->next = NULL;
     r = avfilter_graph_parse_ptr(e->graph, filter, &in, &out, NULL);
     if (r < 0) { put_err(err, errn, "filtro de captura", r); goto fail; }
+#ifdef _WIN32
+    if (!strncmp(filter, "gfxcapture", 10)) {
+        AVBufferRef *gpu = open_gpu(codec);
+        if (!gpu) { put_err(err, errn, "placa de video", AVERROR(ENODEV)); goto fail; }
+        for (unsigned i = 0; i < e->graph->nb_filters; i++)
+            if (e->graph->filters[i]->filter->flags & AVFILTER_FLAG_HWDEVICE)
+                e->graph->filters[i]->hw_device_ctx = av_buffer_ref(gpu);
+        av_buffer_unref(&gpu);
+        first_err[0] = 0;
+    }
+#endif
     r = avfilter_graph_config(e->graph, NULL);
     if (r < 0) { put_err(err, errn, "captura", r); goto fail; }
 
@@ -259,4 +318,7 @@ int nx_dec_rgba(NxDec *d, uint8_t *dst, int threads) {
     return r;
 }
 
-void nx_log_level(int level) { av_log_set_level(level); }
+void nx_log_level(int level) {
+    av_log_set_level(level);
+    av_log_set_callback(on_log);
+}

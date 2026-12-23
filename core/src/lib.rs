@@ -4,6 +4,7 @@ pub mod diag;
 pub mod invite;
 pub mod proto;
 pub mod room;
+pub mod sender;
 pub mod share;
 pub mod store;
 pub mod update;

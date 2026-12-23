@@ -2,7 +2,7 @@
 # (Actions > Lançar versão > Run workflow). Os apps instalados avisam sozinhos.
 name: Lançar versão
 on: { workflow_dispatch: {} }
-permissions: { contents: write }
+permissions: { contents: write, id-token: write, attestations: write }
 concurrency: { group: lancar }
 jobs:
   chaves:
@@ -27,8 +27,14 @@ jobs:
         with: { path: dist, merge-multiple: true }
       - env:
           NEXUS_SIGN_KEY: ${{ secrets.NEXUS_SIGN_KEY }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           V=$(tools/versao.sh)
           tools/pacote.sh manifesto
+          (cd dist && sha256sum NEXUS-* > SHA256SUMS.txt)
+      # Prova pública de que os arquivos saíram deste repositório: gh attestation verify ARQUIVO -R EliaxZen/nexus
+      - uses: actions/attest-build-provenance@v3
+        with: { subject-path: "dist/NEXUS-*" }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(tools/versao.sh)
           gh release create "v$V" dist/* --title "NEXUS $V" --notes-file NOTAS.md --target "$GITHUB_SHA"
