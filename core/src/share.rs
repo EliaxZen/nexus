@@ -64,10 +64,14 @@ pub struct Quality {
     /// Só vale no modo manual.
     pub mbps: u32,
     pub audio: bool,
+    /// Ao transmitir uma janela, manda só o som dela.
+    pub own_audio: bool,
+    /// Som da tela em 256 kbps em vez de 160.
+    pub rich_audio: bool,
 }
 impl Default for Quality {
     fn default() -> Self {
-        Self { resolution: Resolution::Native, fps: 0, mode: Mode::Auto, mbps: 40, audio: true }
+        Self { resolution: Resolution::Native, fps: 0, mode: Mode::Auto, mbps: 40, audio: true, own_audio: true, rich_audio: false }
     }
 }
 
@@ -82,6 +86,9 @@ pub struct Plan {
 }
 
 impl Quality {
+    pub fn audio_kbps(&self) -> u32 {
+        if self.rich_audio { 256 } else { 160 }
+    }
     pub fn plan(&self, source: (u32, u32), hz: u32) -> Plan {
         let (width, height) = self.resolution.fit(source);
         let hz = hz.max(30);

@@ -1,15 +1,16 @@
 //! Sala em malha: cada pessoa se conecta direto a todas as outras, com criptografia de ponta a ponta.
 use crate::invite::Invite;
-use crate::proto::{self, ALPN, Hello, MAX_FRAME, Msg, Profile, ShareInfo, State, Welcome};
+use crate::proto::{self, ALPN, Extra, Hello, MAX_FRAME, Msg, Profile, ShareInfo, State, Welcome};
 use crate::video::{Codec, Packet};
+use crate::voice::codec::samples;
 use anyhow::{Result, anyhow, bail, ensure};
-use bytes::{Bytes, BytesMut};
+use bytes::{Buf, Bytes, BytesMut};
 use iroh::tls::CaTlsConfig;
 use rustls_pki_types::{CertificateDer, pem::PemObject};
 use iroh::endpoint::{Connection, QuicTransportConfig, VarInt, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, mpsc};
@@ -26,16 +27,91 @@ pub enum Event {
     Reconnecting { id: EndpointId },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u8)]
 pub enum Audio {
     Voice = 0,
     System = 1,
 }
 
+/// Um quadro de som como saiu da rede.
+#[derive(Clone, Debug)]
+pub struct Sound {
+    pub kind: Audio,
+    /// Número do pacote, para perceber os que faltam.
+    pub seq: u32,
+    /// Hora em amostras de 48 kHz. A versão 0.1 não manda.
+    pub at: Option<u32>,
+    /// Repetição de um quadro anterior, mandada junto porque a rede está perdendo pacotes.
+    pub copy: bool,
+    pub opus: Bytes,
+}
+
+/// Formato 0.1: `[tipo][número][opus]`. Formato novo: `[tipo + 2][número][hora][n][tamanho de cada cópia]
+/// [cópias, da mais velha à mais nova][opus]`. Vem de outra pessoa: nada aqui confia no conteúdo.
+fn unpack(mut d: Bytes) -> Option<Vec<Sound>> {
+    let k = d.try_get_u8().ok()?;
+    let kind = if k & 1 == 0 { Audio::Voice } else { Audio::System };
+    let seq = d.try_get_u32_le().ok()?;
+    match k {
+        0 | 1 => Some(vec![Sound { kind, seq, at: None, copy: false, opus: d }]),
+        2 | 3 => {
+            let at = d.try_get_u32_le().ok()?;
+            let n = d.try_get_u8().ok().filter(|n| *n as usize <= MAX_COPIES)?;
+            let sizes: Vec<usize> = (0..n).map(|_| d.try_get_u16_le().ok().map(usize::from)).collect::<Option<_>>()?;
+            if sizes.iter().sum::<usize>() > d.len() {
+                return None;
+            }
+            let olds: Vec<Bytes> = sizes.iter().map(|s| d.split_to(*s)).collect();
+            let mut v = vec![Sound { kind, seq, at: Some(at), copy: false, opus: d }];
+            let mut t = at;
+            for (back, opus) in olds.into_iter().rev().enumerate() {
+                t = t.wrapping_sub(samples(&opus));
+                v.push(Sound { kind, seq: seq.wrapping_sub(back as u32 + 1), at: Some(t), copy: true, opus });
+            }
+            v.reverse();
+            Some(v)
+        }
+        _ => None,
+    }
+}
+
+/// Quadros anteriores que podem ir de carona num pacote.
+const MAX_COPIES: usize = 2;
+
+/// O que já saiu deste aparelho, por tipo de som.
+#[derive(Default)]
+struct Sent {
+    seq: u32,
+    past: VecDeque<(u32, Bytes)>,
+}
+
+/// Quantas cópias mandar a alguém. Sobe na hora e desce com calma: rede ruim costuma voltar a ficar ruim.
+#[derive(Default)]
+struct Copies {
+    n: u8,
+    calm: u8,
+}
+impl Copies {
+    /// Uma vez por segundo, com a perda que a pessoa contou.
+    fn adjust(&mut self, lost: u8) {
+        let want = match lost {
+            0 => 0,
+            1..8 => 1,
+            _ => MAX_COPIES as u8,
+        };
+        self.calm = if want >= self.n { 0 } else { self.calm + 1 };
+        if want > self.n {
+            self.n = want;
+        } else if self.calm >= 20 {
+            (self.n, self.calm) = (self.n - 1, 0);
+        }
+    }
+}
+
 /// Quem recebe a mídia que chega. Chamado de tarefas de rede: precisa ser rápido.
 pub trait Sink: Send + Sync + 'static {
-    fn audio(&self, from: EndpointId, kind: Audio, seq: u32, opus: Bytes);
+    fn audio(&self, from: EndpointId, sound: Sound);
     fn video(&self, from: EndpointId, codec: Codec, packet: Packet);
 }
 
@@ -81,6 +157,8 @@ struct Peer {
     conn: Connection,
     ctl: mpsc::UnboundedSender<Msg>,
     profile: Profile,
+    extra: Extra,
+    copies: Copies,
     viewer: Option<Viewer>,
 }
 
@@ -94,7 +172,7 @@ struct Inner {
     events: mpsc::UnboundedSender<Event>,
     sink: Arc<dyn Sink>,
     need_key: AtomicBool,
-    seq: [AtomicU32; 2],
+    sent: [Mutex<Sent>; 2],
     closed: AtomicBool,
 }
 
@@ -173,7 +251,7 @@ impl Node {
             events,
             sink,
             need_key: AtomicBool::new(true),
-            seq: Default::default(),
+            sent: Default::default(),
             closed: AtomicBool::new(false),
         });
         *self.current.lock().unwrap() = Arc::downgrade(&inner);
@@ -226,7 +304,7 @@ impl std::error::Error for Refused {}
 /// Lado de quem recebe a conexão.
 async fn welcome(conn: Connection, room: Weak<Inner>) -> Result<()> {
     let (mut tx, mut rx) = tokio::time::timeout(Duration::from_secs(10), conn.accept_bi()).await??;
-    let hello: Hello = tokio::time::timeout(Duration::from_secs(10), proto::read(&mut rx)).await??;
+    let (hello, extra) = tokio::time::timeout(Duration::from_secs(10), proto::read_first::<Hello>(&mut rx)).await??;
     let id = conn.remote_id();
     let answer = match room.upgrade().filter(|r| r.secret == hello.room && !r.closed.load(Relaxed)) {
         None => Err(Welcome::NotHere),
@@ -251,8 +329,8 @@ async fn welcome(conn: Connection, room: Weak<Inner>) -> Result<()> {
             Ok(())
         }
         Ok((yes, r)) => {
-            proto::write(&mut tx, &yes).await?;
-            attach(&r, conn, tx, rx, hello.profile.clean(), false);
+            proto::write(&mut tx, &(yes, Extra::MINE)).await?;
+            attach(&r, conn, tx, rx, hello.profile.clean(), extra, false);
             Ok(())
         }
     }
@@ -263,14 +341,15 @@ fn dial(r: &Arc<Inner>, addr: EndpointAddr) -> std::pin::Pin<Box<dyn Future<Outp
     Box::pin(async move {
         let conn = r.ep.connect(addr, ALPN).await?;
         let (mut tx, mut rx) = conn.open_bi().await?;
-        proto::write(&mut tx, &Hello { room: r.secret, profile: r.profile.clone() }).await?;
-        match proto::read(&mut rx).await? {
+        proto::write(&mut tx, &(Hello { room: r.secret, profile: r.profile.clone() }, Extra::MINE)).await?;
+        let (answer, extra) = proto::read_first(&mut rx).await?;
+        match answer {
             Welcome::NotHere => bail!(Refused("Essa pessoa não está mais na sala. Peça um convite novo.")),
             Welcome::Full => bail!(Refused("A sala está cheia.")),
             Welcome::Ok { profile, room_name, peers } => {
                 ensure!(!r.closed.load(Relaxed), "sala fechada");
                 *r.name.lock().unwrap() = clean_room(&room_name);
-                attach(r, conn, tx, rx, profile.clean(), true);
+                attach(r, conn, tx, rx, profile.clean(), extra, true);
                 meet(r, peers, true);
                 Ok(())
             }
@@ -295,13 +374,13 @@ fn meet(r: &Arc<Inner>, ids: Vec<EndpointId>, newcomer: bool) {
     }
 }
 
-fn attach(r: &Arc<Inner>, conn: Connection, mut tx: iroh::endpoint::SendStream, mut rx: iroh::endpoint::RecvStream, profile: Profile, dialed: bool) {
+fn attach(r: &Arc<Inner>, conn: Connection, mut tx: iroh::endpoint::SendStream, mut rx: iroh::endpoint::RecvStream, profile: Profile, extra: Extra, dialed: bool) {
     let id = conn.remote_id();
     let (ctl, mut ctl_rx) = mpsc::unbounded_channel::<Msg>();
     let others: Vec<_> = {
         let mut peers = r.peers.lock().unwrap();
         ctl.send(Msg::State(r.state.lock().unwrap().clone())).ok();
-        if let Some(old) = peers.insert(id, Peer { conn: conn.clone(), ctl, profile: profile.clone(), viewer: None }) {
+        if let Some(old) = peers.insert(id, Peer { conn: conn.clone(), ctl, profile: profile.clone(), extra, copies: Copies::default(), viewer: None }) {
             old.conn.close(1u32.into(), b"trocada");
         }
         for p in peers.values() {
@@ -329,15 +408,9 @@ fn attach(r: &Arc<Inner>, conn: Connection, mut tx: iroh::endpoint::SendStream, 
     let (r2, c2) = (r.clone(), conn.clone());
     tokio::spawn(async move {
         while let Ok(d) = c2.read_datagram().await {
-            if d.len() < 6 {
-                continue;
+            for sound in unpack(d).unwrap_or_default() {
+                r2.sink.audio(id, sound);
             }
-            let kind = match d[0] {
-                0 => Audio::Voice,
-                1 => Audio::System,
-                _ => continue,
-            };
-            r2.sink.audio(id, kind, u32::from_le_bytes(d[1..5].try_into().unwrap()), d.slice(5..));
         }
     });
 
@@ -356,7 +429,8 @@ fn attach(r: &Arc<Inner>, conn: Connection, mut tx: iroh::endpoint::SendStream, 
     let r = r.clone();
     tokio::spawn(async move {
         let mut bye = false;
-        while let Ok(m) = proto::read::<Msg>(&mut rx).await {
+        while let Ok(m) = proto::read_known::<Msg>(&mut rx).await {
+            let Some(m) = m else { continue };
             match m {
                 Msg::State(state) => drop(r.events.send(Event::State { id, state })),
                 Msg::Peers(p) => meet(&r, p, false),
@@ -367,6 +441,11 @@ fn attach(r: &Arc<Inner>, conn: Connection, mut tx: iroh::endpoint::SendStream, 
                     }
                 }
                 Msg::KeyFrame => r.need_key.store(true, Relaxed),
+                Msg::Heard(lost) => {
+                    if let Some(p) = r.peers.lock().unwrap().get_mut(&id) {
+                        p.copies.adjust(lost);
+                    }
+                }
                 Msg::Bye => {
                     bye = true;
                     break;
@@ -510,15 +589,45 @@ impl Room {
         }
     }
 
-    pub fn send_audio(&self, kind: Audio, opus: &[u8]) {
-        let seq = self.0.seq[kind as usize].fetch_add(1, Relaxed);
-        let mut b = BytesMut::with_capacity(opus.len() + 5);
-        b.extend([kind as u8]);
-        b.extend(seq.to_le_bytes());
-        b.extend(opus);
-        let b = b.freeze();
+    /// `at`: hora do quadro em amostras. Pode pular; é assim que uma pausa aparece para quem ouve.
+    pub fn send_audio(&self, kind: Audio, at: u32, opus: &[u8]) {
+        let mut sent = self.0.sent[kind as usize].lock().unwrap();
+        let seq = sent.seq;
+        sent.seq = seq.wrapping_add(1);
+        // Depois de uma pausa os quadros antigos já não servem a ninguém.
+        if sent.past.back().is_some_and(|(t, p)| t.wrapping_add(samples(p)) != at) {
+            sent.past.clear();
+        }
+        let head = |k: u8| {
+            let mut b = BytesMut::with_capacity(opus.len() * 3 + 16);
+            b.extend([k]);
+            b.extend(seq.to_le_bytes());
+            b
+        };
         for p in self.0.peers.lock().unwrap().values() {
-            p.conn.send_datagram(b.clone()).ok();
+            let mut b = head(kind as u8);
+            if p.extra.audio > 0 {
+                b = head(kind as u8 + 2);
+                // Só vão as cópias que cabem num pacote.
+                let mut room = p.conn.max_datagram_size().unwrap_or(1100).saturating_sub(opus.len() + 14);
+                let olds: Vec<&Bytes> = sent.past.iter().rev().take(p.copies.n as usize).map(|o| &o.1).take_while(|o| room.checked_sub(o.len()).map(|r| room = r).is_some()).collect();
+                b.extend(at.to_le_bytes());
+                b.extend([olds.len() as u8]);
+                olds.iter().rev().for_each(|o| b.extend((o.len() as u16).to_le_bytes()));
+                olds.iter().rev().for_each(|o| b.extend(&o[..]));
+            }
+            b.extend(opus);
+            p.conn.send_datagram(b.freeze()).ok();
+        }
+        sent.past.push_back((at, Bytes::copy_from_slice(opus)));
+        if sent.past.len() > MAX_COPIES {
+            sent.past.pop_front();
+        }
+    }
+    /// Conta à pessoa quanto da voz dela se perdeu, para ela se adaptar. Uma vez por segundo.
+    pub fn heard(&self, id: EndpointId, lost: u8) {
+        if let Some(p) = self.0.peers.lock().unwrap().get(&id).filter(|p| p.extra.audio > 0) {
+            p.ctl.send(Msg::Heard(lost)).ok();
         }
     }
 
@@ -583,5 +692,46 @@ impl Room {
         for (_, p) in self.0.peers.lock().unwrap().drain() {
             p.ctl.send(Msg::Bye).ok();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn opus(n: u8) -> Bytes {
+        // Cabeçalho de um quadro de 20 ms; o resto não importa para o empacotamento.
+        Bytes::from(vec![0x78, n, n, n])
+    }
+    #[test]
+    fn pacote_novo_traz_as_copias_na_ordem_e_na_hora_certa() {
+        let mut b = vec![2u8];
+        b.extend(10u32.to_le_bytes());
+        b.extend(96_000u32.to_le_bytes());
+        b.extend([2, 4, 0, 4, 0]);
+        b.extend([opus(1), opus(2), opus(3)].concat());
+        let v = unpack(b.clone().into()).unwrap();
+        let got: Vec<_> = v.iter().map(|s| (s.seq, s.at.unwrap(), s.copy, s.opus.clone())).collect();
+        assert_eq!(got, [(8, 96_000 - 1920, true, opus(1)), (9, 96_000 - 960, true, opus(2)), (10, 96_000, false, opus(3))]);
+        // Cortado em qualquer ponto ou com lixo, nunca quebra.
+        for n in 0..b.len() {
+            unpack(b[..n].to_vec().into());
+        }
+        for k in 0..=255u8 {
+            unpack(vec![k; 40].into());
+        }
+    }
+    #[test]
+    fn copias_sobem_na_hora_e_descem_com_calma() {
+        let mut c = Copies::default();
+        c.adjust(3);
+        assert_eq!(c.n, 1);
+        c.adjust(20);
+        assert_eq!(c.n, 2);
+        (0..19).for_each(|_| c.adjust(0));
+        assert_eq!(c.n, 2);
+        c.adjust(0);
+        assert_eq!(c.n, 1);
+        (0..40).for_each(|_| c.adjust(0));
+        assert_eq!(c.n, 0);
     }
 }
