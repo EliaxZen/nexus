@@ -5,47 +5,21 @@ on: { workflow_dispatch: {} }
 permissions: { contents: write }
 concurrency: { group: lancar }
 jobs:
-  windows:
+  chaves:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
-      - run: sudo apt-get update && sudo apt-get install -y nasm cmake pkg-config nsis mingw-w64 autoconf automake
-      - run: rustup target add x86_64-pc-windows-gnu
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/cache@v4
-        id: ff
-        with: { path: third_party/ffmpeg/windows, key: "ffmpeg-windows-${{ hashFiles('tools/build-ffmpeg.sh') }}" }
-      - if: steps.ff.outputs.cache-hit != 'true'
-        run: tools/build-ffmpeg.sh windows
-      - run: tools/pacote.sh windows
-      - uses: actions/upload-artifact@v4
-        with: { name: windows, path: dist/ }
-  android:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-      - run: sudo apt-get update && sudo apt-get install -y nasm cmake pkg-config
-      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" > /dev/null
-      - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: 21 }
-      - run: rustup target add aarch64-linux-android
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/cache@v4
-        id: ff
-        with: { path: third_party/ffmpeg/android, key: "ffmpeg-android-${{ hashFiles('tools/build-ffmpeg.sh') }}" }
-      - if: steps.ff.outputs.cache-hit != 'true'
-        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" tools/build-ffmpeg.sh android
       - env:
-          NEXUS_KEYSTORE_B64: ${{ secrets.NEXUS_KEYSTORE_B64 }}
-          NEXUS_KEYSTORE_PASSWORD: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
+          A: ${{ secrets.NEXUS_SIGN_KEY }}
+          B: ${{ secrets.NEXUS_KEYSTORE_B64 }}
+          C: ${{ secrets.NEXUS_KEYSTORE_PASSWORD }}
         run: |
-          test -n "$NEXUS_KEYSTORE_B64" || { echo "Falta o segredo NEXUS_KEYSTORE_B64"; exit 1; }
-          echo "$NEXUS_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/nexus.jks"
-          NEXUS_KEYSTORE="$RUNNER_TEMP/nexus.jks" tools/pacote.sh android
-      - uses: actions/upload-artifact@v4
-        with: { name: android, path: dist/ }
+          [ -n "$A" ] && [ -n "$B" ] && [ -n "$C" ] || { echo "::error::Faltam segredos em Settings > Secrets and variables > Actions. Veja o CONTRIBUTING.md."; exit 1; }
+  pacotes:
+    needs: chaves
+    uses: ./.github/workflows/pacotes.yml
+    secrets: inherit
   publicar:
-    needs: [windows, android]
+    needs: pacotes
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
