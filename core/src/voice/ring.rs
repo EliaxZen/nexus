@@ -78,11 +78,15 @@ mod tests {
             let (tx, rx) = mpsc::sync_channel(1000);
             let (r, m) = (ring.clone(), mixer.clone());
             let t = std::thread::spawn(move || r.feed(rate, &m, &tx));
-            std::thread::sleep(Duration::from_millis(50));
             let mut out = vec![];
             for _ in 0..40 {
+                // A placa pede no ritmo dela; aqui, assim que a fila tem o que entregar.
+                let full = (0..2000).any(|_| {
+                    std::thread::sleep(Duration::from_millis(1));
+                    ring.q.lock().unwrap().len() / 2 >= 441
+                });
+                assert!(full, "a fila parou de encher");
                 ring.take(441, |_, l, _| out.push(l));
-                std::thread::sleep(Duration::from_millis(5));
             }
             ring.close();
             t.join().unwrap();
