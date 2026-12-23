@@ -35,6 +35,8 @@ component Message inherits Rectangle {
                 Hint { text: m.time + (m.past ? " · repassada" : ""); font-size: 11px; vertical-alignment: center; wrap: no-wrap; }
             }
             Text {
+                // Uma palavra enorme quebra em vez de alargar o painel.
+                min-width: 0px;
                 text: m.text;
                 color: Theme.text;
                 font-size: 14px;
@@ -43,7 +45,6 @@ component Message inherits Rectangle {
             }
             // O endereço inteiro à vista: o texto da mensagem não consegue disfarçar para onde ele leva.
             for u in m.links: Rectangle {
-                height: 32px;
                 border-radius: 8px;
                 background: lt.has-hover ? Theme.surface-3 : Theme.surface-2;
                 animate background { duration: Theme.fast; }
@@ -52,10 +53,10 @@ component Message inherits Rectangle {
                 accessible-action-default => { App.open-link(u); }
                 lt := TouchArea { mouse-cursor: pointer; clicked => { App.open-link(u); } }
                 HorizontalLayout {
-                    padding-left: 10px; padding-right: 10px;
+                    padding: 8px; padding-left: 10px; padding-right: 10px;
                     spacing: 8px;
                     VerticalLayout { alignment: center; Icon { icon: Icons.link; tint: Theme.primary; width: 15px; height: 15px; } }
-                    Label { text: u; color: Theme.primary; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: u; color: Theme.primary; font-size: 12px; wrap: char-wrap; min-width: 0px; horizontal-stretch: 1; }
                 }
             }
         }
