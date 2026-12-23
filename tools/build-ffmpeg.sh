@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Compila um FFmpeg mínimo e estático: tools/build-ffmpeg.sh linux|windows|android
+# Compila um FFmpeg mínimo e estático: tools/build-ffmpeg.sh linux|windows|android|android-x86_64
+# (android-x86_64 serve só para o emulador)
 # Resultado em third_party/ffmpeg/<alvo>. Rode em Linux (o alvo Windows é cruzado com mingw-w64).
 set -euo pipefail
 T=${1:?alvo: linux, windows ou android}
@@ -50,10 +51,11 @@ windows)
      --enable-libx264 --enable-encoder=libx264,h264_nvenc,hevc_nvenc,h264_amf,hevc_amf,h264_mf,hevc_mf \
      --enable-hwaccel=h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2 --enable-filter=gfxcapture,ddagrab,scale_d3d11
   grep -E 'CONFIG_(GFXCAPTURE|DDAGRAB|SCALE_D3D11)_FILTER' config_components.h ;;
-android)
+android|android-x86_64)
+  if [ "$T" = android ]; then A=aarch64; X=(); else A=x86_64; X=(--disable-x86asm); fi
   NDK=${ANDROID_NDK_HOME:?defina ANDROID_NDK_HOME}; B=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
-  ff --arch=aarch64 --target-os=android --enable-cross-compile --cc="$B/aarch64-linux-android26-clang" \
-     --cxx="$B/aarch64-linux-android26-clang++" --ar="$B/llvm-ar" --nm="$B/llvm-nm" --ranlib="$B/llvm-ranlib" --strip="$B/llvm-strip" \
+  ff --arch=$A "${X[@]}" --target-os=android --enable-cross-compile --cc="$B/$A-linux-android26-clang" \
+     --cxx="$B/$A-linux-android26-clang++" --ar="$B/llvm-ar" --nm="$B/llvm-nm" --ranlib="$B/llvm-ranlib" --strip="$B/llvm-strip" \
      --enable-jni --enable-mediacodec --enable-decoder=h264_mediacodec,hevc_mediacodec ;;
 *) echo "alvo desconhecido: $T"; exit 1 ;;
 esac

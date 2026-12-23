@@ -13,7 +13,6 @@ android)
   export CARGO_TARGET_DIR=target/and; T=aarch64-linux-android
   cargo build --locked --release -p nexus-app --lib --target $T
   J=android/app/src/main/jniLibs/arm64-v8a; mkdir -p $J; cp target/and/$T/release/libnexus_app.so $J/
-  cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$T/libc++_shared.so" $J/
   (cd android && ./gradlew -q :app:assembleRelease)
   cp android/app/build/outputs/apk/release/app-release.apk dist/NEXUS-Android.apk ;;
 manifesto)

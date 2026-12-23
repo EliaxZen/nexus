@@ -92,6 +92,14 @@ pub mod mobile {
 
     pub const MOBILE: bool = true;
 
+    /// O Skia já compilado usa esta função da libc++, que o NDK estável ainda não traz.
+    /// É só o hash das tabelas internas dele (FNV-1a); sem ela o app nem abre.
+    #[unsafe(export_name = "_ZNSt6__ndk113__hash_memoryEPKvm")]
+    unsafe extern "C" fn hash_memory(p: *const u8, n: usize) -> usize {
+        let b = if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(p, n) } };
+        b.iter().fold(0xcbf2_9ce4_8422_2325, |h: usize, x| (h ^ *x as usize).wrapping_mul(0x100_0000_01b3))
+    }
+
     static JAVA: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
     static LINKS: Mutex<Option<mpsc::Sender<String>>> = Mutex::new(None);
     /// Convite que abriu o app antes do Rust estar pronto.

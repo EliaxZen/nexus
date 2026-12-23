@@ -3,7 +3,8 @@ use std::{env, path::PathBuf};
 fn main() {
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("..");
-    let ff = root.join("third_party/ffmpeg").join(&os);
+    let emulator = os == "android" && env::var("CARGO_CFG_TARGET_ARCH").unwrap() == "x86_64";
+    let ff = root.join("third_party/ffmpeg").join(if emulator { "android-x86_64" } else { &os });
     println!("cargo:rerun-if-changed=native/nxvideo.c");
     println!("cargo:rerun-if-changed={}", ff.join("lib/libavcodec.a").display());
     if !ff.join("lib/libavcodec.a").exists() {
