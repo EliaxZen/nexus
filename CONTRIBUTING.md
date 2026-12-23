@@ -64,4 +64,10 @@ Quem já tem o app recebe o aviso. Só funciona com estes segredos em *Settings 
 | `NEXUS_KEYSTORE_B64` | Chave do Android, em base64 |
 | `NEXUS_KEYSTORE_PASSWORD` | Senha dela |
 
+A pessoa dona do projeto cadastra os três de uma vez, no PowerShell, com o `chaves-nexus.txt` em Downloads:
+
+```powershell
+irm https://raw.githubusercontent.com/EliaxZen/nexus/main/tools/configurar.ps1 | iex
+```
+
 **Guarde uma cópia das chaves fora do GitHub.** Sem elas, quem já instalou nunca mais recebe atualização.
