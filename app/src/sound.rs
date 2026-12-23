@@ -202,8 +202,11 @@ impl Shared {
         let got = wait(false).and_then(|_| wait(true)).flatten();
         self.ui(|s, _| s.ui.unwrap().global::<Sound>().set_capturing(-1));
         match got {
-            // Esc desiste.
-            Some(k) if k != 0x1b => self.set_key(i, k),
+            // Esc desiste. Só vale depois de soltar; senão o atalho dispararia nesta mesma vez.
+            Some(k) if k != 0x1b => {
+                wait(false);
+                self.set_key(i, k);
+            }
             _ => {}
         }
     }
