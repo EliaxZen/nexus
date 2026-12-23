@@ -1,6 +1,7 @@
 import { Theme, Icons } from "theme.slint";
 import { Button, Kind, Hint, Label, Title, Icon, IconButton, Avatar, Slider, Appear } from "widgets.slint";
 import { App, Page, Modal, Person, Sound } from "state.slint";
+import { ChatPanel, Badge } from "chat.slint";
 
 component Control inherits Rectangle {
     in property <image> icon;
@@ -8,6 +9,7 @@ component Control inherits Rectangle {
     in property <bool> active;
     in property <bool> accent;
     in property <bool> danger;
+    in property <int> count;
     callback clicked <=> t.clicked;
     // Segurar para falar.
     out property <bool> pressed <=> t.pressed;
@@ -29,6 +31,7 @@ component Control inherits Rectangle {
         HorizontalLayout { alignment: center; Icon { icon: root.icon; tint: root.fg; } }
         Text { text: root.text; color: root.fg; font-size: 11px; font-weight: 550; horizontal-alignment: center; overflow: elide; }
     }
+    Badge { x: parent.width - self.width - 6px; y: 6px; count: root.count; }
 }
 
 component PersonRow inherits Rectangle {
@@ -113,6 +116,13 @@ export component RoomPage inherits Rectangle {
                     horizontal-stretch: 1;
                     Label { text: App.room-name; font-size: 17px; font-weight: 650; }
                     Hint { text: App.connection; font-size: 12px; wrap: no-wrap; overflow: elide; }
+                }
+                if root.compact: VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.chat; label: "Chat"; clicked => { App.chat-open = true; }
+                        Badge { x: parent.width - self.width; y: 2px; count: App.unread; }
+                    }
                 }
                 VerticalLayout { alignment: center; IconButton { icon: Icons.settings; label: "Configurações"; clicked => { App.page = Page.settings; } } }
                 if root.compact: VerticalLayout { alignment: center; IconButton { icon: Icons.link; label: "Convidar"; clicked => { App.modal = Modal.invite; } } }
@@ -216,11 +226,12 @@ export component RoomPage inherits Rectangle {
                 if App.watching-id == "" && root.compact: People { }
             }
             if !root.compact && !root.expanded: Rectangle {
-                width: root.show-people ? 290px : 0px;
+                width: App.chat-open ? 340px : root.show-people ? 290px : 0px;
                 animate width { duration: Theme.normal; easing: ease-out; }
                 visible: self.width > 0px;
                 clip: true;
-                People { x: 0; width: 290px; }
+                if !App.chat-open: People { x: 0; width: 290px; }
+                if App.chat-open: ChatPanel { x: 0; width: 340px; }
                 Rectangle { x: 0; width: 1px; background: Theme.border; }
             }
         }
@@ -245,10 +256,13 @@ export component RoomPage inherits Rectangle {
                 }
                 Control { width: w; icon: App.deafened ? Icons.headphones-off : Icons.headphones; text: App.deafened ? "Ativar som" : "Som"; active: App.deafened; clicked => { App.toggle-deafen(); } }
                 Control { width: w; icon: App.sharing ? Icons.stop : Icons.share; text: App.sharing ? "Parar tela" : root.compact ? "Tela" : "Compartilhar"; accent: !App.sharing; active: App.sharing; clicked => { if (App.sharing) { App.stop-share(); } else { App.open-share(); } } }
-                if !root.compact: Control { width: w; icon: Icons.users; text: "Pessoas"; active: root.show-people; clicked => { root.show-people = !root.show-people; } }
+                if !root.compact: Control { width: w; icon: Icons.users; text: "Pessoas"; active: root.show-people && !App.chat-open; clicked => { root.show-people = App.chat-open || !root.show-people; App.chat-open = false; } }
+                if !root.compact: Control { width: w; icon: Icons.chat; text: "Chat"; active: App.chat-open; count: App.unread; clicked => { App.chat-open = !App.chat-open; } }
                 Control { width: w; icon: Icons.sliders; text: "Ajustes"; clicked => { App.modal = Modal.sound; } }
                 Control { width: w; icon: Icons.phone-off; text: "Sair"; danger: true; clicked => { App.modal = Modal.leave; } }
             }
         }
     }
+    // No celular o chat cobre a sala inteira.
+    if root.compact && !root.expanded && App.chat-open: Appear { ChatPanel { compact: true; } }
 }

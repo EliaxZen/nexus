@@ -19,6 +19,7 @@ Depois de instalado, o app avisa quando sai versão nova e se atualiza ali mesmo
 | **FPS** | Máximo do monitor, 30, 60, 120, 144 ou 240 |
 | **Prioridade** | Automática, nitidez, fluidez ou taxa de bits manual, até 300 Mbps |
 | **Som** | Volume de cada pessoa, da tela e do microfone; tira o ruído e deixa só a voz; filtros, equalizador e avisos |
+| **Chat** | Texto, emojis e links entre quem está na sala. Nada fica guardado: some quando ela esvazia. Quem entra depois recebe as últimas 200 mensagens |
 | **No celular** | Falar, assistir e transmitir a tela com o som dos apps (Android 10 ou mais novo) |
 
 ### Por que é grátis

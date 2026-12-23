@@ -1,6 +1,7 @@
 import { Theme, Icons } from "theme.slint";
 import { Label, Hint, Icon, IconButton } from "widgets.slint";
 import { App, Page, Modal, Sound } from "state.slint";
+import { Badge } from "chat.slint";
 
 // A chamada continua fora da sala: voltar, microfone e sair, sempre à mão.
 export component CallBar inherits Rectangle {
@@ -40,6 +41,7 @@ export component CallBar inherits Rectangle {
                 }
             }
         }
+        if App.unread > 0: VerticalLayout { alignment: center; Badge { count: App.unread; } }
         VerticalLayout {
             alignment: center;
             IconButton {

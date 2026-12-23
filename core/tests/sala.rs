@@ -129,3 +129,73 @@ async fn segredo_errado_nao_entra() {
     assert!(e.to_string().contains("não está mais na sala"), "{e}");
     assert!(ra.peers().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn conversa_historico_reacao_cartao_e_foto() {
+    let (a, b) = (node(31).await, node(32).await);
+    let s = || Arc::new(Got::default());
+    let (ra, mut ea) = a.create("x", who("Ana"), s());
+    ra.say("antes de você").unwrap();
+    ra.say("  ");
+    let (rb, mut eb) = b.join_at(&ra.invite(), vec![a.addr()], who("Bia"), s()).await.unwrap();
+    until(&mut eb, |e| matches!(e, Event::Past)).await;
+    let l = rb.lines();
+    assert_eq!((l.len(), l[0].text.as_str(), l[0].author.name.as_str(), l[0].from, l[0].past), (1, "antes de você", "Ana", a.id(), true));
+
+    let said = rb.say("oi\u{202e}, https://a.com").unwrap();
+    let Event::Chat(got) = until(&mut ea, |e| matches!(e, Event::Chat(_))).await else { unreachable!() };
+    assert_eq!((got.id, got.text.as_str(), got.from, got.past), (said.id, "oi, https://a.com", b.id(), false));
+    assert!(ra.without_chat().is_empty() && ra.lines().len() == 2);
+    // Enxurrada: quem manda já é freado.
+    assert!((0..30).filter(|_| rb.say("x").is_some()).count() < 7);
+
+    rb.react(4);
+    until(&mut ea, |e| matches!(e, Event::Reaction { kind: 4, .. })).await;
+    let photo = bytes::Bytes::from(vec![7u8; 60_000]);
+    rb.set_card(who("Beatriz\n"), "no ônibus".into(), photo.clone()).unwrap();
+    let Event::Card { card, id } = until(&mut ea, |e| matches!(e, Event::Card { .. })).await else { unreachable!() };
+    assert_eq!((card.profile.name.as_str(), card.status.as_str(), card.photo != 0), ("Beatriz", "no ônibus", true));
+    ra.want_photo(id);
+    let Event::Photo { data, .. } = until(&mut ea, |e| matches!(e, Event::Photo { .. })).await else { unreachable!() };
+    assert_eq!(data, photo);
+    assert!(rb.set_card(who("B"), String::new(), vec![0; 70_000].into()).is_err());
+    assert_eq!(ra.peers()[0].1.name, "Beatriz");
+}
+
+/// Um aparelho com a 0.2: fala o protocolo pelos bytes dela, sem usar as definições de hoje.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_versao_0_2_segue_na_sala_e_nao_recebe_o_que_nao_conhece() {
+    let a = node(41).await;
+    let (ra, mut ea) = a.create("x", who("Ana"), Arc::new(Got::default()));
+    ra.say("oi").unwrap();
+    let old = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal).secret_key(SecretKey::from_bytes(&[42; 32])).bind().await.unwrap();
+    let conn = old.connect(a.addr(), b"nexus/1").await.unwrap();
+    let (mut tx, mut rx) = conn.open_bi().await.unwrap();
+    // Sala, nome "Velho", cor e `audio: 1`, sem mais nada.
+    let mut hello = ra.secret().to_vec();
+    hello.extend(b"\x05Velho\x01\x01");
+    tx.write_all(&(hello.len() as u32).to_le_bytes()).await.unwrap();
+    tx.write_all(&hello).await.unwrap();
+    until(&mut ea, |e| matches!(e, Event::Joined { profile, .. } if profile.name == "Velho")).await;
+    assert_eq!(ra.without_chat(), ["Velho"]);
+    ra.say("ninguém velho lê").unwrap();
+    ra.react(1);
+    ra.set_card(who("Ana 2"), "status".into(), vec![1u8; 10].into()).unwrap();
+    ra.set_audio(true, false);
+    let mut first = true;
+    timeout(Duration::from_secs(10), async {
+        loop {
+            let mut n = [0; 4];
+            rx.read_exact(&mut n).await.unwrap();
+            let mut b = vec![0; u32::from_le_bytes(n) as usize];
+            rx.read_exact(&mut b).await.unwrap();
+            // A primeira é a resposta à entrada; depois só mensagens até `Heard`, a última que a 0.2 conhece.
+            assert!(std::mem::take(&mut first) || b[0] <= 6, "mensagem {} para a 0.2", b[0]);
+            if b == [0, 1, 0, 0] {
+                break; // State { muted: true, deafened: false, share: None }
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

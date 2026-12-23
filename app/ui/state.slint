@@ -18,6 +18,19 @@ export struct Person {
     // Acabou de sair: a linha some com animação.
     leaving: bool,
 }
+export struct ChatLine {
+    name: string,
+    initials: string,
+    tone: int,
+    me: bool,
+    time: string,
+    text: string,
+    links: [string],
+    // Primeira de uma sequência da mesma pessoa: mostra foto, nome e hora.
+    head: bool,
+    // Contada por alguém que já estava na sala.
+    past: bool,
+}
 export struct RecentRoom { name: string, when: string }
 export struct SourceItem { title: string, detail: string, window: bool }
 
@@ -54,6 +67,19 @@ export global App {
     in property <string> watching;
     in property <string> watching-id;
     in property <string> metrics;
+
+    // Chat
+    in property <[ChatLine]> chat;
+    in-out property <bool> chat-open;
+    // O chat está à vista: mensagem nova não conta como não lida.
+    in-out property <bool> chat-seen;
+    in-out property <int> unread;
+    // Quem não recebe as mensagens.
+    in property <string> no-chat;
+    // Verdadeiro = enviada; pode limpar o campo.
+    callback send-chat(string) -> bool;
+    callback open-link(string);
+    callback copy-text(string);
 
     // Compartilhar
     in property <[SourceItem]> sources;

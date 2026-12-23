@@ -1,12 +1,12 @@
 import { Theme, Icons } from "theme.slint";
 import { Icon, IconButton, Label, Hint, Avatar, Brand, Appear } from "widgets.slint";
-import { App, Sound, Page, Modal, Person, RecentRoom, SourceItem } from "state.slint";
+import { App, Sound, Page, Modal, Person, ChatLine, RecentRoom, SourceItem } from "state.slint";
 import { WelcomePage, HomePage } from "home.slint";
 import { SettingsPage } from "settings.slint";
 import { RoomPage } from "room.slint";
 import { Dialogs } from "dialogs.slint";
 import { CallBar } from "callbar.slint";
-export { App, Sound, Theme, Page, Modal, Person, RecentRoom, SourceItem }
+export { App, Sound, Theme, Page, Modal, Person, ChatLine, RecentRoom, SourceItem }
 
 component NavItem inherits Rectangle {
     in property <image> icon;
@@ -52,7 +52,14 @@ export component MainWindow inherits Window {
     property <bool> compact: root.width < 760px;
     // Barras do Android (relógio e gestos).
     property <length> top: room-expanded ? 0px : root.safe-area-insets.top;
-    property <length> bottom: room-expanded ? 0px : root.safe-area-insets.bottom;
+    property <length> bottom: max(root.keyboard, room-expanded ? 0px : root.safe-area-insets.bottom);
+    // Quanto o teclado do celular cobre: sem isto ele esconderia o campo do chat.
+    property <length> keyboard: root.virtual-keyboard-size.height > 0px ? max(0px, root.height - root.virtual-keyboard-position.y) : 0px;
+    property <bool> reading: App.page == Page.room && App.chat-open && !root.room-expanded;
+    changed reading => {
+        App.chat-seen = root.reading;
+        if (root.reading) { App.unread = 0; }
+    }
 
     forward-focus: keys;
     keys := FocusScope {
@@ -174,6 +181,7 @@ export component MainWindow inherits Window {
     function back() -> bool {
         if (root.esc() || App.busy != "") { return true; }
         if (App.page == Page.settings) { App.page = root.base == Page.room && App.in-call ? Page.room : Page.home; return true; }
+        if (App.page == Page.room && App.chat-open && root.compact) { App.chat-open = false; return true; }
         if (App.page == Page.room) { App.page = Page.home; return true; }
         if (App.in-call) { App.to-background(); return true; }
         return false;
