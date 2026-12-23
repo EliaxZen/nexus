@@ -74,11 +74,13 @@ fn loopback(stop: &AtomicBool, only: Option<u32>, mut feed: Feed) -> Result<(), 
     let fmt = WaveFormat::new(32, 32, SampleType::Float, super::RATE as usize, 2, None);
     // `false` = tudo, menos este processo: é o que evita o eco da chamada. `true` = só ele e os filhos dele
     // (o navegador toca o som num processo separado).
+    let risky = crate::diag::risky("transmitir: abrindo o som do PC");
     let mut client = AudioClient::new_application_loopback_client(only.unwrap_or(std::process::id()), only.is_some())?;
     client.initialize_client(&fmt, Direction::Capture, StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 }, None)?;
     let event = client.set_get_eventhandle()?;
     let cap = client.get_audiocaptureclient()?;
     client.start_stream()?;
+    drop(risky);
     let mut q = std::collections::VecDeque::<u8>::new();
     while !stop.load(Relaxed) {
         // Sem som tocando, o Windows não avisa: o tempo limite é normal.

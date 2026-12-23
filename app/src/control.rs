@@ -2,6 +2,7 @@
 use crate::view::Screen;
 use crate::{App, MainWindow, Modal, Page, Person, RecentRoom, Sound, SourceItem, Theme, platform};
 use iroh::EndpointId;
+use nexus_core::diag::{self, Fall};
 use nexus_core::capture::{self, Area, Sharing, Source};
 use nexus_core::invite::Invite;
 use nexus_core::proto::{Profile, State};
@@ -86,7 +87,7 @@ pub fn list<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
 }
 
 impl Control {
-    pub fn new(ui: &MainWindow, dir: PathBuf, link: Option<String>, links: mpsc::Receiver<String>) -> Self {
+    pub fn new(ui: &MainWindow, dir: PathBuf, link: Option<String>, links: mpsc::Receiver<String>, fall: Option<Fall>) -> Self {
         let store = Store::open(&dir);
         let mixer = Arc::new(Mixer::default());
         let s = Arc::new(Shared {
@@ -126,6 +127,7 @@ impl Control {
         s.show_sound(&ui.global::<Sound>());
         s.bind(ui);
         s.bind_sound(ui);
+        s.bind_report(ui, fall);
         s.listen_platform();
         if let Some(l) = link {
             s.join(l);
@@ -336,6 +338,46 @@ impl Shared {
         on!(on_pasted, |s, a| SharedString::from(platform::paste()));
 
         self.look_for_devices();
+    }
+
+    fn bind_report(self: &Arc<Self>, ui: &MainWindow, fall: Option<Fall>) {
+        let a = ui.global::<App>();
+        if let Some(f) = &fall {
+            tracing::warn!("a última sessão terminou mal; etapa: {:?}", f.stage);
+            a.set_fell_at(f.stage.as_str().into());
+            a.set_report(diag::report(fall.as_ref(), 120).into());
+            a.set_modal(Modal::Fell);
+        }
+        let s = self.clone();
+        a.on_open_report(move || {
+            let (s2, fall) = (s.clone(), fall.clone());
+            std::thread::spawn(move || {
+                let r = diag::report(fall.as_ref(), 300);
+                s2.ui(move |_, a| {
+                    a.set_report(r.into());
+                    a.set_modal(Modal::Report);
+                });
+            });
+        });
+        let (s, w) = (self.clone(), ui.as_weak());
+        let text = move || w.unwrap().global::<App>().get_report().to_string();
+        let t = text.clone();
+        a.on_copy_report(move || {
+            let ok = platform::copy(&t());
+            s.toast(if ok { "Relatório copiado." } else { "Não consegui copiar." }, !ok);
+        });
+        let (s, t) = (self.clone(), text.clone());
+        a.on_export_report(move || match platform::export(&t()) {
+            Ok(None) => {}
+            Ok(Some(p)) => s.toast(format!("Salvo em {p}"), false),
+            Err(e) => s.toast(format!("Não consegui salvar: {e}"), true),
+        });
+        a.on_send_report(move || platform::open_url(&diag::issue_link(&text())));
+        let s = self.clone();
+        a.on_erase_logs(move || {
+            diag::erase();
+            s.toast("Registro apagado.", false);
+        });
     }
 
     // ---- sala ----

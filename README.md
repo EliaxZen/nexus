@@ -37,6 +37,8 @@ O preço disso é o upload: **quem transmite envia uma cópia para cada pessoa q
 
 O link é a chave da sala: quem tem o link entra. O código fica depois do `#`, parte que o navegador não envia a servidor nenhum. Numa conexão direta, os participantes conseguem ver o endereço IP uns dos outros. Nome, salas recentes, preferências e o volume que você deu a cada pessoa ficam só no aparelho. Os atalhos do Windows só consultam as teclas que você escolheu, e só durante a chamada.
 
+O app guarda um registro técnico no próprio aparelho para ajudar a corrigir falhas. Ele não contém mensagens, nomes, convites nem endereços, e **nada é enviado sozinho**: se o app cair, ele mostra o relatório inteiro e você decide se copia, compartilha ou publica no GitHub. Dá para ver e apagar em Configurações > Diagnóstico. Detalhes em [docs/diagnostico.md](docs/diagnostico.md).
+
 ## Quer mexer no código?
 
 Veja o [CONTRIBUTING.md](CONTRIBUTING.md). As escolhas de áudio, com medições, estão em [docs/audio.md](docs/audio.md). O visual inteiro está em [`app/ui`](app/ui) e dá para mudar cores e textos sem saber Rust.

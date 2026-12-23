@@ -29,6 +29,7 @@ Um app de conversa para PC e celular, leve e 100% gratuito, em que a tela pode s
 7. No Android: falar, assistir e transmitir a tela, também em segundo plano.
 8. Os dois apps se atualizam por dentro.
 9. Cada pessoa controla o próprio som e o volume de cada um que ouve, sem sair da sala. Detalhes em `docs/audio.md`.
+10. Uma queda deixa rastro no aparelho e a pessoa decide se envia. Detalhes em `docs/diagnostico.md`.
 
 ## Fora desta versão
 

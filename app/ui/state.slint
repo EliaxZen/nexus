@@ -20,7 +20,7 @@ export struct RecentRoom { name: string, when: string }
 export struct SourceItem { title: string, detail: string, window: bool }
 
 export enum Page { welcome, home, settings, room }
-export enum Modal { none, create, invite, share, update, leave, sound, person }
+export enum Modal { none, create, invite, share, update, leave, sound, person, fell, report }
 
 export global App {
     in-out property <Page> page: Page.welcome;
@@ -66,6 +66,15 @@ export global App {
     in property <bool> can-share-audio: true;
     in property <string> share-plan;
     in property <string> share-warning;
+
+    // Diagnóstico: o texto é exatamente o que será copiado ou enviado.
+    in property <string> report;
+    in property <string> fell-at;
+    callback open-report();
+    callback copy-report();
+    callback export-report();
+    callback send-report();
+    callback erase-logs();
 
     // Pessoa aberta em Modal.person
     in-out property <string> person-id;

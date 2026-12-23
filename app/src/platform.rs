@@ -91,6 +91,27 @@ mod desktop {
     pub fn inner_sound() -> bool {
         true
     }
+    /// Grava na pasta de downloads e devolve o caminho.
+    pub fn export(text: &str) -> std::io::Result<Option<String>> {
+        let dir = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_else(std::env::temp_dir);
+        let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let p = dir.join(format!("nexus-relatorio-{when}.txt"));
+        std::fs::write(&p, text)?;
+        Ok(Some(p.display().to_string()))
+    }
+    pub fn open_url(url: &str) {
+        #[cfg(windows)]
+        unsafe {
+            use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+            use windows::core::{HSTRING, w};
+            ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL);
+        }
+        #[cfg(not(windows))]
+        std::process::Command::new("xdg-open").arg(url).spawn().ok();
+    }
+    pub fn last_exit(f: Option<nexus_core::diag::Fall>) -> Option<nexus_core::diag::Fall> {
+        f
+    }
     pub fn call_state(_: &str, _: bool, _: bool) {}
     pub fn on_action(_: impl Fn(super::Action) + Send + 'static) {}
     pub fn install(path: &Path) -> anyhow::Result<()> {
@@ -174,12 +195,7 @@ pub mod mobile {
         true
     }
     pub fn paste() -> String {
-        call(|e, a| {
-            let o = e.call_method(a, "pasteText", "()Ljava/lang/String;", &[])?.l()?;
-            let s: String = e.get_string(&JString::from(o))?.into();
-            Ok(s)
-        })
-        .unwrap_or_default()
+        ask("pasteText")
     }
     pub fn send(t: &str) {
         text("sendText", t);
@@ -214,6 +230,35 @@ pub mod mobile {
     /// Aplica a rota e devolve se o som deve abrir como ligação.
     pub fn use_route(kind: i32) -> bool {
         call(|e, a| e.call_method(a, "useRoute", "(I)Z", &[JValue::Int(kind)])?.z()).unwrap_or(false)
+    }
+    pub fn export(t: &str) -> std::io::Result<Option<String>> {
+        text("sendText", t);
+        Ok(None)
+    }
+    pub fn open_url(url: &str) {
+        text("openUrl", url);
+    }
+    /// Junta o que o Android sabe sobre a última saída. Encerrar em segundo plano é normal e não conta como queda.
+    pub fn last_exit(f: Option<nexus_core::diag::Fall>) -> Option<nexus_core::diag::Fall> {
+        let why = ask("lastExit");
+        if why.is_empty() {
+            return f.filter(|f| !f.cause.is_empty());
+        }
+        let mut f = f.unwrap_or_default();
+        f.cause = format!("{}\nAndroid: {why}", f.cause.trim()).trim().to_owned();
+        Some(f)
+    }
+    /// "Samsung SM-S911B · Android 15 (35) · arm64-v8a".
+    pub fn device() -> String {
+        ask("device")
+    }
+    fn ask(method: &str) -> String {
+        call(|e, a| {
+            let o = e.call_method(a, method, "()Ljava/lang/String;", &[])?.l()?;
+            let s: String = e.get_string(&JString::from(o))?.into();
+            Ok(s)
+        })
+        .unwrap_or_default()
     }
     pub fn inner_sound() -> bool {
         call(|e, a| e.call_method(a, "innerSound", "()Z", &[])?.z()).unwrap_or(false)
