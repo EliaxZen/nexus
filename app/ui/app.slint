@@ -1,10 +1,11 @@
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, Label, Hint, Avatar, Brand } from "widgets.slint";
+import { Icon, IconButton, Label, Hint, Avatar, Brand, Appear } from "widgets.slint";
 import { App, Sound, Page, Modal, Person, RecentRoom, SourceItem } from "state.slint";
 import { WelcomePage, HomePage } from "home.slint";
 import { SettingsPage } from "settings.slint";
 import { RoomPage } from "room.slint";
 import { Dialogs } from "dialogs.slint";
+import { CallBar } from "callbar.slint";
 export { App, Sound, Theme, Page, Modal, Person, RecentRoom, SourceItem }
 
 component NavItem inherits Rectangle {
@@ -16,6 +17,7 @@ component NavItem inherits Rectangle {
     height: tab ? 56px : 44px;
     border-radius: 8px;
     background: on && !tab ? Theme.primary-soft : t.has-hover && !tab ? Theme.surface-3 : transparent;
+    animate background { duration: Theme.fast; }
     accessible-role: AccessibleRole.tab;
     accessible-label: text;
     accessible-action-default => { App.page = page; }
@@ -52,95 +54,128 @@ export component MainWindow inherits Window {
     property <length> top: room-expanded ? 0px : root.safe-area-insets.top;
     property <length> bottom: room-expanded ? 0px : root.safe-area-insets.bottom;
 
-    Rectangle {
-        x: 0; y: root.top;
-        width: root.width;
-        height: root.height - root.top - root.bottom;
-
-        if App.page == Page.welcome: WelcomePage { }
-
-        if App.page == Page.home || App.page == Page.settings: HorizontalLayout {
-            if !root.compact: Rectangle {
-                width: 236px;
-                background: Theme.surface;
-                Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
-                VerticalLayout {
-                    padding: 18px;
-                    spacing: 6px;
-                    Brand { }
-                    Rectangle { height: 20px; }
-                    NavItem { icon: Icons.home; text: "Início"; page: Page.home; }
-                    NavItem { icon: Icons.settings; text: "Configurações"; page: Page.settings; }
-                    Rectangle { vertical-stretch: 1; }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        VerticalLayout { alignment: center; Avatar { initials: App.my-initials; tone: App.my-tone; } }
-                        Label { text: App.my-name; vertical-alignment: center; font-weight: 600; horizontal-stretch: 1; }
-                        IconButton { icon: Theme.light ? Icons.moon : Icons.sun; label: "Trocar tema"; clicked => { App.set-theme(!Theme.light); } }
-                    }
-                }
-            }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                if root.compact: Rectangle {
-                    height: 60px;
-                    HorizontalLayout {
-                        padding-left: 16px; padding-right: 8px;
-                        Brand { horizontal-stretch: 1; }
-                        Rectangle { horizontal-stretch: 1; }
-                        VerticalLayout { alignment: center; IconButton { icon: Theme.light ? Icons.moon : Icons.sun; label: "Trocar tema"; clicked => { App.set-theme(!Theme.light); } } }
-                    }
-                }
-                if App.page == Page.home: HomePage { compact: root.compact; vertical-stretch: 1; }
-                if App.page == Page.settings: SettingsPage { compact: root.compact; vertical-stretch: 1; }
-                if root.compact: Rectangle {
-                    height: 58px;
-                    background: Theme.surface;
-                    Rectangle { y: 0; height: 1px; background: Theme.border; }
-                    HorizontalLayout {
-                        NavItem { tab: true; icon: Icons.home; text: "Início"; page: Page.home; }
-                        NavItem { tab: true; icon: Icons.settings; text: "Configurações"; page: Page.settings; }
-                    }
-                }
-            }
-        }
-
-        if App.page == Page.room: RoomPage { compact: root.compact; expanded <=> root.room-expanded; init => { root.room-expanded = false; } }
-
-        if App.modal != Modal.none: Dialogs { compact: root.compact; }
-
-        if App.busy != "": Rectangle {
-            background: #000000a8;
-            TouchArea { }
-            Text { text: App.busy; color: #ffffff; font-size: 16px; font-weight: 600; }
-        }
-
-        Rectangle {
-            property <bool> on: App.toast != "";
-            y: on ? parent.height - self.height - 104px : parent.height;
-            opacity: on ? 1 : 0;
-            width: min(tt.preferred-width + 60px, root.width - 24px);
-            height: tt.preferred-height + 26px;
-            border-radius: 10px;
-            background: Theme.surface-3;
-            border-width: 1px;
-            border-color: App.toast-error ? Theme.danger : Theme.border-strong;
-            animate y, opacity { duration: 180ms; easing: ease-out; }
-            tt := Text { width: min(self.preferred-width, root.width - 70px); text: App.toast; color: Theme.text; font-size: 14px; wrap: word-wrap; horizontal-alignment: center; }
-        }
-    }
-    function esc() {
-        if (App.modal != Modal.none && App.update-progress < 0) { App.modal = Modal.none; }
-        else if (root.room-expanded) { root.room-expanded = false; }
-    }
     forward-focus: keys;
     keys := FocusScope {
-        width: 0px; height: 0px;
         key-pressed(e) => {
-            if (App.page == Page.room && e.modifiers.control && (e.text == "m" || e.text == "M")) { App.toggle-mute(); return accept; }
-            if (App.page == Page.room && e.modifiers.control && (e.text == "d" || e.text == "D")) { App.toggle-deafen(); return accept; }
-            if (e.text == Key.Escape || e.text == Key.Back) { root.esc(); return accept; }
+            if (App.in-call && e.modifiers.control && (e.text == "m" || e.text == "M")) { App.toggle-mute(); return accept; }
+            if (App.in-call && e.modifiers.control && (e.text == "d" || e.text == "D")) { App.toggle-deafen(); return accept; }
+            if (e.text == Key.Escape) { root.esc(); return accept; }
+            if (e.text == Key.Back && root.back()) { return accept; }
             reject
         }
+        Rectangle {
+            x: 0; y: root.top;
+            width: root.width;
+            height: root.height - root.top - root.bottom;
+
+            if App.page == Page.welcome: WelcomePage { }
+
+            if App.page == Page.home || App.page == Page.settings: HorizontalLayout {
+                if !root.compact: Rectangle {
+                    width: 236px;
+                    background: Theme.surface;
+                    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 6px;
+                        Brand { }
+                        Rectangle { height: 20px; }
+                        NavItem { icon: Icons.home; text: "Início"; page: Page.home; }
+                        NavItem { icon: Icons.settings; text: "Configurações"; page: Page.settings; }
+                        Rectangle { vertical-stretch: 1; }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            VerticalLayout { alignment: center; Avatar { initials: App.my-initials; tone: App.my-tone; } }
+                            Label { text: App.my-name; vertical-alignment: center; font-weight: 600; horizontal-stretch: 1; }
+                            IconButton { icon: Theme.light ? Icons.moon : Icons.sun; label: "Trocar tema"; clicked => { App.set-theme(!Theme.light); } }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    if root.compact: Rectangle {
+                        height: 60px;
+                        HorizontalLayout {
+                            padding-left: 16px; padding-right: 8px;
+                            Brand { horizontal-stretch: 1; }
+                            Rectangle { horizontal-stretch: 1; }
+                            VerticalLayout { alignment: center; IconButton { icon: Theme.light ? Icons.moon : Icons.sun; label: "Trocar tema"; clicked => { App.set-theme(!Theme.light); } } }
+                        }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        clip: true;
+                        if App.page == Page.home: Appear { HomePage { compact: root.compact; } }
+                        if App.page == Page.settings: Appear { SettingsPage { compact: root.compact; } }
+                    }
+                    CallBar { }
+                    if root.compact: Rectangle {
+                        height: 58px;
+                        background: Theme.surface;
+                        Rectangle { y: 0; height: 1px; background: Theme.border; }
+                        HorizontalLayout {
+                            NavItem { tab: true; icon: Icons.home; text: "Início"; page: Page.home; }
+                            NavItem { tab: true; icon: Icons.settings; text: "Configurações"; page: Page.settings; }
+                        }
+                    }
+                }
+            }
+
+            if App.page == Page.room: Appear { RoomPage { compact: root.compact; expanded <=> root.room-expanded; } }
+
+            if App.modal != Modal.none: Dialogs { compact: root.compact; }
+
+            if App.busy != "": Rectangle {
+                background: #000000a8;
+                TouchArea { }
+                Text { text: App.busy; color: #ffffff; font-size: 16px; font-weight: 600; }
+            }
+
+            Rectangle {
+                property <bool> on: App.toast != "";
+                // No celular, acima da barra da chamada e das abas.
+                property <length> lift: App.in-call && App.page != Page.room && root.compact ? 136px : 104px;
+                y: on ? parent.height - self.height - lift : parent.height;
+                opacity: on ? 1 : 0;
+                width: min(tt.preferred-width + 60px, root.width - 24px);
+                height: tt.preferred-height + 26px;
+                border-radius: 10px;
+                background: Theme.surface-3;
+                border-width: 1px;
+                border-color: App.toast-error ? Theme.danger : Theme.border-strong;
+                animate y, opacity { duration: Theme.normal; easing: ease-out; }
+                tt := Text { width: min(self.preferred-width, root.width - 70px); text: App.toast; color: Theme.text; font-size: 14px; wrap: word-wrap; horizontal-alignment: center; }
+            }
+        }
+    }
+    // Para onde o voltar leva quem abriu as configurações.
+    property <Page> base: Page.home;
+    changed page => {
+        root.room-expanded = false;
+        if (page != Page.settings) { root.base = page; }
+        // O botão de segurar para falar some com a tela; sem isto o microfone ficaria aberto.
+        Sound.talk(false);
+        keys.focus();
+    }
+    property <Page> page: App.page;
+    property <Modal> modal: App.modal;
+    // Sem foco em lugar nenhum as teclas se perdem, e no Android o voltar fecharia o app.
+    changed modal => { if (modal == Modal.none) { keys.focus(); } }
+
+    function esc() -> bool {
+        if (App.modal != Modal.none) {
+            if (App.update-progress < 0) { App.modal = Modal.none; }
+            return true;
+        }
+        if (root.room-expanded) { root.room-expanded = false; return true; }
+        return false;
+    }
+    // Falso deixa o Android fechar o app: só fora de uma chamada.
+    function back() -> bool {
+        if (root.esc() || App.busy != "") { return true; }
+        if (App.page == Page.settings) { App.page = root.base == Page.room && App.in-call ? Page.room : Page.home; return true; }
+        if (App.page == Page.room) { App.page = Page.home; return true; }
+        if (App.in-call) { App.to-background(); return true; }
+        return false;
     }
 }

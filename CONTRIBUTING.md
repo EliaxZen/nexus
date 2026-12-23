@@ -14,9 +14,9 @@
 
 ## Mudar o visual
 
-Cores e medidas estão em `app/ui/theme.slint`: mude ali e o app todo acompanha. As telas:
+Cores, medidas e duração das animações estão em `app/ui/theme.slint`: mude ali e o app todo acompanha. As telas:
 
-`home.slint` início e boas-vindas · `room.slint` sala · `settings.slint` configurações · `sound.slint` ajustes de som · `dialogs.slint` janelas de criar, convidar, transmitir e atualizar · `widgets.slint` botões e campos
+`home.slint` início e boas-vindas · `room.slint` sala · `callbar.slint` barra da chamada fora da sala · `settings.slint` configurações · `sound.slint` ajustes de som · `dialogs.slint` janelas de criar, convidar, transmitir e atualizar · `widgets.slint` botões e campos
 
 Para ver a mudança na hora, sem compilar nada, instale a extensão **Slint** no VS Code, abra `app/ui/app.slint` e clique em *Show Preview*. Também dá para colar um componente em <https://slintpad.com>.
 

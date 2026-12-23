@@ -20,6 +20,13 @@ export global Theme {
     out property <color> danger-bg: light ? #c83e53 : #cc4058;
     out property <length> radius: 12px;
 
+    // Movimento. Tudo que se mexe usa estas durações, e "reduzir animações" zera todas de uma vez.
+    in-out property <bool> still: false;
+    // Cor, foco e pequenos retornos ao toque.
+    out property <duration> fast: still ? 0ms : 120ms;
+    // Telas, janelas, painéis e pessoas.
+    out property <duration> normal: still ? 0ms : 200ms;
+
     // Cores de avatar: íris, azul, rosa, menta e âmbar.
     out property <[color]> avatars: [#a89bfa, #8ab8f5, #eb9fbb, #6fdcb5, #f2c46d];
 }
@@ -44,6 +51,7 @@ export global Icons {
     out property <image> shrink: @image-url("icons/shrink.svg");
     out property <image> sun: @image-url("icons/sun.svg");
     out property <image> moon: @image-url("icons/moon.svg");
+    out property <image> arrow-left: @image-url("icons/arrow-left.svg");
     out property <image> x: @image-url("icons/x.svg");
     out property <image> check: @image-url("icons/check.svg");
     out property <image> info: @image-url("icons/info.svg");

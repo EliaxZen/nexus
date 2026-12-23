@@ -1,5 +1,6 @@
 //! Liga os botões da tela ao núcleo. Tudo que demora roda no tokio; a tela só é mexida na thread dela.
 use crate::view::Screen;
+use crate::people;
 use crate::{App, MainWindow, Modal, Page, Person, RecentRoom, Sound, SourceItem, Theme, platform};
 use iroh::EndpointId;
 use nexus_core::diag::{self, Fall};
@@ -15,12 +16,12 @@ use nexus_core::update::{self, Update};
 use nexus_core::video::Codec;
 use nexus_core::voice::{self, Chime, Mixer, SystemAudio, Talk, Voice};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 struct Member {
     profile: Profile,
@@ -49,6 +50,8 @@ pub struct Shared {
     pub talk: Arc<Talk>,
     /// Linhas da lista de pessoas; mudam no lugar para não interromper quem arrasta um volume.
     people: Mutex<Vec<Person>>,
+    /// Quem acabou de sair e ainda está na tela.
+    gone: Mutex<HashMap<SharedString, Instant>>,
     heard: Mutex<BTreeMap<EndpointId, voice::mixer::Heard>>,
     pub devices: Mutex<(Vec<String>, Vec<String>)>,
     pub routes: Mutex<Vec<i32>>,
@@ -104,6 +107,7 @@ impl Control {
             mixer,
             talk: Default::default(),
             people: Default::default(),
+            gone: Default::default(),
             heard: Default::default(),
             devices: Default::default(),
             routes: Default::default(),
@@ -220,6 +224,8 @@ impl Shared {
         a.set_mobile(platform::MOBILE);
         a.set_version(nexus_core::VERSION.into());
         ui.global::<Theme>().set_light(d.light);
+        ui.global::<Theme>().set_still(d.still);
+        a.set_people(list(vec![]));
         if let Some(p) = &d.profile {
             a.set_my_name(p.name.as_str().into());
             a.set_my_initials(initials(&p.name));
@@ -272,7 +278,17 @@ impl Shared {
             st.data.light = light;
             st.save();
         });
-        on!(on_create_room, |s, a, name| s.create(name.into(), None));
+        on!(on_set_still, |s, a, still| {
+            let mut st = s.store.lock().unwrap();
+            st.data.still = still;
+            st.save();
+        });
+        on!(on_to_background, |s, a| platform::to_background());
+        on!(on_create_room, |s, a, name| {
+            // Dá para chegar aqui no meio de uma chamada: a nova substitui a atual.
+            s.leave();
+            s.create(name.into(), None);
+        });
         on!(on_join, |s, a, code| s.join(code.into()));
         on!(on_join_recent, |s, a, i| {
             let r = s.store.lock().unwrap().data.recent.get(i as usize).cloned();
@@ -289,7 +305,6 @@ impl Shared {
         on!(on_leave, |s, a| {
             s.leave();
             a.set_modal(Modal::None);
-            a.set_page(Page::Home);
         });
         on!(on_toggle_mute, |s, a| s.toggle_mute());
         on!(on_toggle_deafen, |s, a| s.toggle_deafen());
@@ -423,9 +438,6 @@ impl Shared {
                     *self.waiting.lock().unwrap() = Some(text);
                     return self.toast("Convite recebido! Diga seu nome para entrar.", false);
                 }
-                if self.room().is_some_and(|r| r.secret() == i.room) {
-                    return;
-                }
                 let known = self.store.lock().unwrap().data.recent.iter().find(|r| r.room == i.room).cloned();
                 // Convite novo tem endereços novos; junta com os que já conhecemos.
                 self.enter(i, known);
@@ -434,9 +446,13 @@ impl Shared {
     }
 
     fn enter(self: &Arc<Self>, mut i: Invite, known: Option<Recent>) {
-        if self.room().is_some() {
-            self.leave();
+        if self.room().is_some_and(|r| r.secret() == i.room) {
+            return self.ui(|_, a| {
+                a.set_modal(Modal::None);
+                a.set_page(Page::Room);
+            });
         }
+        self.leave();
         if let Some(k) = &known {
             i.hosts.extend(k.hosts.iter().filter(|h| !i.hosts.contains(h)).copied().collect::<Vec<_>>());
         }
@@ -479,6 +495,7 @@ impl Shared {
             a.set_muted(muted);
             a.set_deafened(false);
             a.set_sharing(false);
+            a.set_in_call(true);
             s.refresh_room(&a);
             a.set_page(Page::Room);
             s.show_call();
@@ -581,6 +598,15 @@ impl Shared {
                 self.mixer.remove(*id);
             }
             self.phone.lock().unwrap().take();
+            self.ui(|s, a| {
+                // Outra sala pode já ter tomado o lugar.
+                if s.room().is_none() {
+                    a.set_in_call(false);
+                    if a.get_page() == Page::Room {
+                        a.set_page(Page::Home);
+                    }
+                }
+            });
             // Fechar o som leva alguns instantes: não segura a tela.
             let s = self.clone();
             std::thread::spawn(move || {
@@ -630,10 +656,7 @@ impl Shared {
                 platform::Action::Deafen => s.toggle_deafen(),
                 platform::Action::Leave => {
                     s.leave();
-                    s.ui(|_, a| {
-                        a.set_modal(Modal::None);
-                        a.set_page(Page::Home);
-                    });
+                    s.ui(|_, a| a.set_modal(Modal::None));
                 }
                 platform::Action::Phone(true) => {
                     let mut p = s.phone.lock().unwrap();
@@ -904,22 +927,21 @@ impl Shared {
                     screen: p.screen,
                     silenced: p.muted,
                     link: link.into(),
+                    leaving: false,
                 });
             }
         }
+        let live = c.room.is_some();
         drop(c);
         let mut last = self.people.lock().unwrap();
+        if live {
+            v = people::with_leaving(&last, v, &mut self.gone.lock().unwrap(), Instant::now());
+        }
         if v == *last {
             return;
         }
-        let a = u.global::<App>();
-        if v.len() == last.len() {
-            let m = a.get_people();
-            for (i, p) in v.iter().enumerate().filter(|(i, p)| last[*i] != **p) {
-                m.set_row_data(i, p.clone());
-            }
-        } else {
-            a.set_people(list(v.clone()));
+        if let Some(m) = u.global::<App>().get_people().as_any().downcast_ref::<VecModel<Person>>() {
+            people::sync(m, &v);
         }
         *last = v;
     }

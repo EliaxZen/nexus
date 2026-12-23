@@ -28,7 +28,7 @@ export component Dialogs inherits Rectangle {
 
     if App.modal == Modal.create: Dialog {
         title: "Criar uma sala";
-        subtitle: "Dê um nome ao seu espaço de conversa.";
+        subtitle: App.in-call ? "Você sai de " + App.room-name + " e entra na sala nova." : "Dê um nome ao seu espaço de conversa.";
         close => { App.modal = Modal.none; }
         init => { name.focus-input(); }
         name := Field { placeholder: "Ex.: Sessão de estudos"; accepted => { App.create-room(self.text); } }
