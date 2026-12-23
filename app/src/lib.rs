@@ -20,6 +20,7 @@ pub fn desktop() {
         return nexus_core::sender::child();
     }
     if link.as_deref() == Some("--testar-transmissao") {
+        tracing_subscriber::fmt().with_ansi(false).with_writer(std::io::stderr).with_env_filter(EnvFilter::new(LOG)).init();
         let (text, ok) = std::env::current_exe().map_or_else(|e| (e.to_string(), false), |p| nexus_core::capture::check(&p));
         println!("NEXUS {}\n{}\n{text}", nexus_core::VERSION, system::describe());
         std::process::exit(!ok as i32);
