@@ -40,7 +40,7 @@ O link é a chave da sala: quem tem o link entra. O código fica depois do `#`, 
 
 Veja o [CONTRIBUTING.md](CONTRIBUTING.md). O visual inteiro está em [`app/ui`](app/ui) e dá para mudar cores e textos sem saber Rust.
 
-## O que vem depois
+## O que vem depois:
 
 - Quem assiste poder pedir uma qualidade menor
 - Desenhar o 4K direto na placa de vídeo
