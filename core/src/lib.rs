@@ -3,6 +3,7 @@ pub mod capture;
 pub mod chat;
 pub mod diag;
 pub mod invite;
+pub mod photo;
 pub mod proto;
 pub mod room;
 pub mod sender;

@@ -1,12 +1,12 @@
 import { Theme, Icons } from "theme.slint";
-import { Icon, IconButton, Label, Hint, Avatar, Brand, Appear } from "widgets.slint";
+import { Icon, IconButton, Label, Hint, Avatar, Brand, Appear, Photos } from "widgets.slint";
 import { App, Sound, Page, Modal, Person, Floater, ChatLine, RecentRoom, SourceItem } from "state.slint";
 import { WelcomePage, HomePage } from "home.slint";
 import { SettingsPage } from "settings.slint";
 import { RoomPage } from "room.slint";
 import { Dialogs } from "dialogs.slint";
 import { CallBar } from "callbar.slint";
-export { App, Sound, Theme, Page, Modal, Person, Floater, ChatLine, RecentRoom, SourceItem }
+export { App, Sound, Theme, Photos, Page, Modal, Person, Floater, ChatLine, RecentRoom, SourceItem }
 
 component NavItem inherits Rectangle {
     in property <image> icon;
@@ -92,7 +92,7 @@ export component MainWindow inherits Window {
                         Rectangle { vertical-stretch: 1; }
                         HorizontalLayout {
                             spacing: 12px;
-                            VerticalLayout { alignment: center; Avatar { initials: App.my-initials; tone: App.my-tone; } }
+                            VerticalLayout { alignment: center; Avatar { initials: App.my-initials; photo: App.my-photo; tone: App.my-tone; } }
                             Label { text: App.my-name; vertical-alignment: center; font-weight: 600; horizontal-stretch: 1; }
                             IconButton { icon: Theme.light ? Icons.moon : Icons.sun; label: "Trocar tema"; clicked => { App.set-theme(!Theme.light); } }
                         }

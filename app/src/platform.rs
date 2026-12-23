@@ -11,6 +11,8 @@ pub enum Action {
     Leave,
     /// Uma ligação telefônica começou ou terminou.
     Phone(bool),
+    /// A imagem escolhida na galeria.
+    Photo(Vec<u8>),
 }
 
 #[cfg(not(target_os = "android"))]
@@ -108,6 +110,70 @@ mod desktop {
         }
         #[cfg(not(windows))]
         std::process::Command::new("xdg-open").arg(url).spawn().ok();
+    }
+    /// Espera a pessoa escolher uma imagem. `None` = desistiu.
+    #[cfg(windows)]
+    pub fn pick_photo() -> Option<std::io::Result<Vec<u8>>> {
+        use windows::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OPENFILENAMEW};
+        use windows::core::{PWSTR, w};
+        let mut path = [0u16; 4096];
+        let mut o = OPENFILENAMEW {
+            lStructSize: size_of::<OPENFILENAMEW>() as u32,
+            hwndOwner: window().unwrap_or_default(),
+            lpstrFilter: w!("Imagens (JPG, PNG, WebP)\0*.jpg;*.jpeg;*.png;*.webp\0"),
+            lpstrFile: PWSTR(path.as_mut_ptr()),
+            nMaxFile: path.len() as u32,
+            lpstrTitle: w!("Escolha sua foto"),
+            Flags: OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR,
+            ..Default::default()
+        };
+        if !unsafe { GetOpenFileNameW(&mut o) }.as_bool() {
+            return None;
+        }
+        let end = path.iter().position(|c| *c == 0).unwrap_or(0);
+        Some(read(Path::new(&<std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(&path[..end]))))
+    }
+    #[cfg(not(windows))]
+    pub fn pick_photo() -> Option<std::io::Result<Vec<u8>>> {
+        let o = std::process::Command::new("zenity").args(["--file-selection", "--file-filter=*.jpg *.jpeg *.png *.webp"]).output().ok()?;
+        let p = String::from_utf8(o.stdout).ok()?;
+        o.status.success().then(|| read(Path::new(p.trim_end())))
+    }
+    fn read(p: &Path) -> std::io::Result<Vec<u8>> {
+        if std::fs::metadata(p)?.len() > nexus_core::photo::MAX_FILE {
+            return Err(std::io::Error::other("Esse arquivo é grande demais."));
+        }
+        std::fs::read(p)
+    }
+    #[cfg(windows)]
+    fn window() -> Option<windows::Win32::Foundation::HWND> {
+        use windows::Win32::Foundation::{HWND, LPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible};
+        use windows::core::BOOL;
+        unsafe extern "system" fn mine(w: HWND, out: LPARAM) -> BOOL {
+            let mut pid = 0;
+            unsafe { GetWindowThreadProcessId(w, Some(&mut pid)) };
+            let yes = pid == std::process::id() && unsafe { IsWindowVisible(w) }.as_bool();
+            if yes {
+                unsafe { *(out.0 as *mut Option<HWND>) = Some(w) };
+            }
+            (!yes).into()
+        }
+        let mut w = None;
+        // Parar no meio conta como erro para o Windows.
+        unsafe { EnumWindows(Some(mine), LPARAM(&raw mut w as isize)) }.ok();
+        w
+    }
+    /// Pisca na barra de tarefas até a janela vir para a frente.
+    pub fn flash() {
+        #[cfg(windows)]
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx, GetForegroundWindow};
+            if let Some(hwnd) = window().filter(|w| *w != GetForegroundWindow()) {
+                let i = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd, dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG, uCount: 3, dwTimeout: 0 };
+                _ = FlashWindowEx(&i);
+            }
+        }
     }
     pub fn last_exit(f: Option<nexus_core::diag::Fall>) -> Option<nexus_core::diag::Fall> {
         f
@@ -208,6 +274,12 @@ pub mod mobile {
     pub fn in_call(on: bool) -> bool {
         call(|e, a| e.call_method(a, "inCall", "(Z)Z", &[JValue::Bool(on as u8)])?.z()).unwrap_or(true)
     }
+    /// A imagem chega depois, por [`Action::Photo`].
+    pub fn pick_photo() -> Option<std::io::Result<Vec<u8>>> {
+        call(|e, a| e.call_method(a, "pickPhoto", "()V", &[])?.v());
+        None
+    }
+    pub fn flash() {}
     pub fn to_background() {
         call(|e, a| e.call_method(a, "toBackground", "()V", &[])?.v());
     }
@@ -307,6 +379,13 @@ pub mod mobile {
         };
         if let Some(f) = &*ON_ACTION.lock().unwrap() {
             f(x);
+        }
+    }
+    /// Vazio = a imagem não abriu.
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_dev_eliaxzen_nexus_Native_photo(e: JNIEnv, _: JClass, data: JByteArray) {
+        if let (Ok(d), Some(f)) = (e.convert_byte_array(&data), &*ON_ACTION.lock().unwrap()) {
+            f(Action::Photo(d));
         }
     }
     /// Som interno: estéreo de 16 bits a 48 kHz.

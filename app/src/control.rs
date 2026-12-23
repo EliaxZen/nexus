@@ -1,10 +1,10 @@
 //! Liga os botões da tela ao núcleo. Tudo que demora roda no tokio; a tela só é mexida na thread dela.
 use crate::view::Screen;
 use crate::people;
-use crate::{App, ChatLine, Floater, MainWindow, Modal, Page, Person, RecentRoom, Sound, SourceItem, Theme, platform};
+use crate::{App, ChatLine, Floater, Photos, MainWindow, Modal, Page, Person, RecentRoom, Sound, SourceItem, Theme, platform};
 use iroh::EndpointId;
 use nexus_core::diag::{self, Fall};
-use nexus_core::chat;
+use nexus_core::{chat, photo};
 use nexus_core::capture::{self, Area, Sharing, Source};
 use nexus_core::invite::Invite;
 use nexus_core::proto::{Profile, State};
@@ -17,7 +17,7 @@ use nexus_core::update::{self, Update};
 use nexus_core::video::Codec;
 use nexus_core::voice::chime;
 use nexus_core::voice::{self, Chime, Mixer, SystemAudio, Talk, Voice};
-use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -29,6 +29,11 @@ struct Member {
     profile: Profile,
     state: State,
     away: bool,
+    status: String,
+    /// Número da foto no cartão; 0 = sem foto.
+    card: u64,
+    /// A foto desse número já chegou.
+    photo: bool,
 }
 
 #[derive(Default)]
@@ -59,6 +64,10 @@ pub struct Shared {
     /// Quantos sons de reação cabem.
     pub cheers: Mutex<chat::Brake>,
     floats: std::sync::atomic::AtomicU32,
+    /// Posição de cada foto em `Photos.list`, a partir de 1. A primeira é a minha.
+    photos: Mutex<HashMap<EndpointId, i32>>,
+    /// A imagem que está sendo recortada.
+    picked: Mutex<Option<photo::RgbImage>>,
     pub routes: Mutex<Vec<i32>>,
     /// Ligação telefônica em curso: (microfone, som) como estavam antes dela.
     phone: Mutex<Option<(bool, bool)>>,
@@ -117,6 +126,8 @@ impl Control {
             devices: Default::default(),
             cheers: Mutex::new(chat::Brake::new(4, Duration::from_millis(400))),
             floats: Default::default(),
+            photos: Default::default(),
+            picked: Default::default(),
             routes: Default::default(),
             phone: Default::default(),
             sources: Default::default(),
@@ -235,6 +246,13 @@ impl Shared {
         a.set_people(list(vec![]));
         a.set_chat(list(vec![]));
         a.set_floaters(list(vec![]));
+        ui.global::<Photos>().set_list(list(vec![Image::default()]));
+        ui.global::<Photos>().set_small(list(vec![Image::default()]));
+        let mine = st.photo();
+        show_photo(&ui.global::<Photos>(), 1, photo::round(&mine)).then(|| a.set_my_photo(1));
+        a.set_my_status(d.status.as_str().into());
+        a.set_chat_alerts(d.chat_alerts);
+        a.set_keep_recent(d.keep_recent);
         if let Some(p) = &d.profile {
             a.set_my_name(p.name.as_str().into());
             a.set_my_initials(initials(&p.name));
@@ -271,15 +289,46 @@ impl Shared {
             a.set_my_initials(initials(&p.name));
             let mut st = s.store.lock().unwrap();
             let edit = st.data.profile.replace(p).is_some();
+            st.data.status = a.get_my_status().chars().take(80).collect::<String>().trim().to_owned();
+            a.set_my_status(st.data.status.as_str().into());
             st.save();
             drop(st);
             if edit {
-                s.toast("Perfil salvo. Vale a partir da próxima sala.", false);
+                s.publish();
+                s.toast("Perfil salvo.", false);
             }
             let l = s.waiting.lock().unwrap().take();
             if let Some(l) = l {
                 s.join(l);
             }
+        });
+        on!(on_pick_photo, |s, a| {
+            let s = s.clone();
+            // No PC a janela de escolha segura quem a abre.
+            std::thread::spawn(move || match platform::pick_photo() {
+                Some(Ok(b)) => s.picked(&b),
+                Some(Err(e)) => s.toast(format!("Não consegui ler o arquivo: {e}"), true),
+                None => {}
+            });
+        });
+        on!(on_use_photo, |s, a| {
+            let Some(i) = s.picked.lock().unwrap().take() else { return };
+            match photo::crop(&i, a.get_crop_zoom(), a.get_crop_x(), a.get_crop_y()) {
+                Ok(b) => s.save_photo(&a, &b),
+                Err(e) => s.toast(format!("{e}"), true),
+            }
+            a.set_modal(Modal::None);
+        });
+        on!(on_remove_photo, |s, a| s.save_photo(&a, &[]));
+        on!(on_set_options, |s, a| {
+            let mut st = s.store.lock().unwrap();
+            st.data.chat_alerts = a.get_chat_alerts();
+            st.data.keep_recent = a.get_keep_recent();
+            if !st.data.keep_recent {
+                st.data.recent.clear();
+                a.set_recent(list(vec![]));
+            }
+            st.save();
         });
         on!(on_set_theme, |s, a, light| {
             s.ui.unwrap().global::<Theme>().set_light(light);
@@ -517,6 +566,7 @@ impl Shared {
         self.talk.muted.store(muted, Relaxed);
         self.mixer.deafened.store(false, Relaxed);
         *self.call.lock().unwrap() = Call { room: Some(room.clone()), ..Default::default() };
+        self.publish();
         self.remember();
         if muted {
             room.set_audio(true, false);
@@ -556,7 +606,7 @@ impl Shared {
         match e {
             Event::Joined { id, profile } => {
                 let name = profile.name.clone();
-                let new = c.members.insert(id, Member { profile, state: State::default(), away: false }).is_none();
+                let new = c.members.insert(id, Member { profile, state: State::default(), away: false, status: String::new(), card: 0, photo: false }).is_none();
                 drop(c);
                 self.remember();
                 if new {
@@ -610,8 +660,14 @@ impl Shared {
                 drop(c);
                 self.ui(move |s, a| {
                     s.show_chat(&a);
+                    let alert = a.get_chat_alerts();
+                    if alert {
+                        platform::flash();
+                    }
                     if !a.get_chat_seen() {
                         a.set_unread(a.get_unread() + 1);
+                    }
+                    if alert && !a.get_chat_seen() {
                         let short: String = l.text.replace('\n', " ").chars().take(80).collect();
                         s.toast(format!("{}: {short}", l.author.name), false);
                     }
@@ -624,7 +680,38 @@ impl Shared {
             Event::Card { id, card } => {
                 if let Some(m) = c.members.get_mut(&id) {
                     m.profile = card.profile;
+                    m.status = card.status;
+                    if std::mem::replace(&mut m.card, card.photo) != card.photo {
+                        m.photo = false;
+                        if card.photo != 0 && let Some(r) = &c.room {
+                            r.want_photo(id);
+                        }
+                    }
                 }
+            }
+            Event::Photo { id, data } => {
+                drop(c);
+                let Some(p) = photo::round(&data) else { return };
+                self.ui(move |s, a| {
+                    let u = s.ui.unwrap();
+                    let g = u.global::<Photos>();
+                    let mut all = s.photos.lock().unwrap();
+                    // Quem entra e sai sem parar não enche a memória.
+                    let next = all.len() as i32 + 2;
+                    if next > 64 && !all.contains_key(&id) {
+                        return;
+                    }
+                    let at = *all.entry(id).or_insert(next);
+                    drop(all);
+                    if show_photo(&g, at, Some(p)) {
+                        if let Some(m) = s.call.lock().unwrap().members.get_mut(&id) {
+                            // Pode ter sido removida enquanto chegava.
+                            m.photo = m.card != 0;
+                        }
+                        s.refresh_people();
+                        s.show_chat(&a);
+                    }
+                });
             }
             // Número desconhecido é de uma versão mais nova.
             Event::Reaction { id, kind } if kind < chime::REACTIONS => {
@@ -635,9 +722,51 @@ impl Shared {
                 }
                 self.ui(move |s, a| s.float(&a, kind, &name));
             }
-            // A tela da foto vem na próxima etapa; o protocolo já a entende.
-            Event::Reaction { .. } | Event::Photo { .. } => {}
+            Event::Reaction { .. } => {}
         }
+    }
+
+    /// Conta aos outros como eu apareço agora.
+    fn publish(self: &Arc<Self>) {
+        let Some(r) = self.room() else { return };
+        let st = self.store.lock().unwrap();
+        let (status, photo) = (st.data.status.clone(), st.photo());
+        drop(st);
+        if let Err(e) = r.set_card(self.profile(), status.clone(), photo.into()) {
+            // Só se alguém trocou o arquivo por fora: segue sem a foto.
+            tracing::warn!("foto recusada: {e}");
+            r.set_card(self.profile(), status, Default::default()).ok();
+        }
+    }
+    fn picked(self: &Arc<Self>, b: &[u8]) {
+        match photo::open(b) {
+            Err(e) => self.toast(format!("{e}"), true),
+            Ok(i) => {
+                let px = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::clone_from_slice(i.as_raw(), i.width(), i.height());
+                *self.picked.lock().unwrap() = Some(i);
+                self.ui(move |_, a| {
+                    a.set_crop_image(Image::from_rgb8(px));
+                    a.set_crop_zoom(1.0);
+                    a.set_crop_x(0.5);
+                    a.set_crop_y(0.5);
+                    a.set_modal(Modal::Photo);
+                });
+            }
+        }
+    }
+    fn save_photo(self: &Arc<Self>, a: &App, b: &[u8]) {
+        if let Err(e) = self.store.lock().unwrap().set_photo(b) {
+            return self.toast(format!("Não consegui guardar a foto: {e}"), true);
+        }
+        let on = show_photo(&self.ui.unwrap().global::<Photos>(), 1, photo::round(b));
+        a.set_my_photo(on as i32);
+        self.publish();
+        self.refresh_people();
+        self.show_chat(a);
+    }
+    /// Onde está a foto de alguém, se houver.
+    fn photo_of(&self, id: EndpointId, c: &Call) -> i32 {
+        c.members.get(&id).filter(|m| m.photo).and_then(|_| self.photos.lock().unwrap().get(&id).copied()).unwrap_or(0)
     }
 
     fn float(&self, a: &App, kind: u8, name: &str) {
@@ -663,7 +792,9 @@ impl Shared {
 
     fn show_chat(&self, a: &App) {
         let Some(room) = self.room() else { return };
-        let v = chat_rows(&room.lines(), room.me());
+        let c = self.call.lock().unwrap();
+        let v = chat_rows(&room.lines(), room.me(), |id| if id == room.me() { a.get_my_photo() } else { self.photo_of(id, &c) });
+        drop(c);
         let model = a.get_chat();
         let Some(m) = model.as_any().downcast_ref::<VecModel<ChatLine>>() else { return };
         // O comum é uma a mais no fim: só ela aparece, sem redesenhar o resto.
@@ -754,8 +885,15 @@ impl Shared {
     fn listen_platform(self: &Arc<Self>) {
         let s = Arc::downgrade(self);
         platform::on_action(move |x| {
-            let Some(s) = s.upgrade().filter(|s| s.room().is_some()) else { return };
+            let Some(s) = s.upgrade() else { return };
+            if let platform::Action::Photo(b) = x {
+                return s.picked(&b);
+            }
+            if s.room().is_none() {
+                return;
+            }
             match x {
+                platform::Action::Photo(_) => {}
                 platform::Action::Mute => s.toggle_mute(),
                 platform::Action::Deafen => s.toggle_deafen(),
                 platform::Action::Leave => {
@@ -993,7 +1131,7 @@ impl Shared {
             let me = self.profile();
             let muted = self.talk.muted.load(Relaxed);
             let sharing = c.sharing.is_some() || c.mobile_share;
-            let status = |share: bool, muted: bool, deaf: bool| if share { "Compartilhando a tela" } else if deaf { "Sem ouvir a chamada" } else if muted { "Microfone desligado" } else { "Na conversa" };
+            let status = |share: bool, muted: bool, deaf: bool, own: &str| if share { "Compartilhando a tela" } else if deaf { "Sem ouvir a chamada" } else if muted { "Microfone desligado" } else if own.is_empty() { "Na conversa" } else { own }.to_owned();
             v.push(Person {
                 initials: initials(&me.name),
                 name: me.name.into(),
@@ -1002,7 +1140,8 @@ impl Shared {
                 muted,
                 sharing,
                 speaking: !muted && self.talk.speaking(),
-                status: status(sharing, muted, self.mixer.deafened.load(Relaxed)).into(),
+                status: status(sharing, muted, self.mixer.deafened.load(Relaxed), &self.store.lock().unwrap().data.status).into(),
+                photo: u.global::<App>().get_my_photo(),
                 voice: 1.0,
                 screen: 1.0,
                 ..Default::default()
@@ -1027,7 +1166,8 @@ impl Shared {
                     muted: m.state.muted,
                     sharing: m.state.share.is_some(),
                     speaking: !p.muted && self.mixer.speaking(*id),
-                    status: if m.away { "Reconectando…" } else { status(m.state.share.is_some(), m.state.muted, m.state.deafened) }.into(),
+                    status: if m.away { "Reconectando…".into() } else { status(m.state.share.is_some(), m.state.muted, m.state.deafened, &m.status) }.into(),
+                    photo: self.photo_of(*id, &c),
                     voice: p.voice,
                     screen: p.screen,
                     silenced: p.muted,
@@ -1152,8 +1292,24 @@ impl Shared {
     }
 }
 
+/// Põe a foto na posição `at`. Falso = não há foto que preste.
+fn show_photo(g: &Photos, at: i32, p: Option<[photo::Pixels; 2]>) -> bool {
+    let Some(p) = p else { return false };
+    let at = at as usize - 1;
+    for ((n, px), model) in p.iter().zip([g.get_list(), g.get_small()]) {
+        let i = Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(px, *n, *n));
+        let Some(m) = model.as_any().downcast_ref::<VecModel<Image>>() else { return false };
+        if at < m.row_count() {
+            m.set_row_data(at, i);
+        } else {
+            m.push(i);
+        }
+    }
+    true
+}
+
 /// Mensagens seguidas da mesma pessoa, em até cinco minutos, ficam sob um nome só.
-fn chat_rows(v: &[chat::Line], me: EndpointId) -> Vec<ChatLine> {
+fn chat_rows(v: &[chat::Line], me: EndpointId, photo: impl Fn(EndpointId) -> i32) -> Vec<ChatLine> {
     let mut last: Option<&chat::Line> = None;
     v.iter()
         .map(|l| {
@@ -1162,6 +1318,7 @@ fn chat_rows(v: &[chat::Line], me: EndpointId) -> Vec<ChatLine> {
                 name: l.author.name.as_str().into(),
                 initials: initials(&l.author.name),
                 tone: l.author.color as i32,
+                photo: photo(l.from),
                 me: l.from == me,
                 time: clock(l.at).into(),
                 text: l.text.as_str().into(),
@@ -1174,7 +1331,7 @@ fn chat_rows(v: &[chat::Line], me: EndpointId) -> Vec<ChatLine> {
 }
 /// Sem `links`: cada lista é um modelo próprio, e a comparação delas é por endereço.
 fn same_line(a: &ChatLine, b: &ChatLine) -> bool {
-    (&a.name, &a.time, &a.text, a.head, a.past, a.me) == (&b.name, &b.time, &b.text, b.head, b.past, b.me)
+    (&a.name, &a.time, &a.text, a.head, a.past, a.me, a.photo) == (&b.name, &b.time, &b.text, b.head, b.past, b.me, b.photo)
 }
 /// Hora do dia; de outro dia, com a data.
 fn clock(at: u64) -> String {
@@ -1205,7 +1362,7 @@ mod tests {
     fn mensagens_seguidas_ficam_sob_um_nome_so() {
         let id = |i| iroh::SecretKey::from_bytes(&[i; 32]).public();
         let l = |who, at, past| chat::Line { id: at, from: id(who), author: Profile { name: "Ana Beatriz".into(), color: 1 }, at, text: "veja https://a.com".into(), past };
-        let v = chat_rows(&[l(1, 10, true), l(1, 20, false), l(1, 30, false), l(2, 40, false), l(2, 900, false)], id(2));
+        let v = chat_rows(&[l(1, 10, true), l(1, 20, false), l(1, 30, false), l(2, 40, false), l(2, 900, false)], id(2), |_| 0);
         assert_eq!(v.iter().map(|x| (x.head, x.me)).collect::<Vec<_>>(), [(true, false), (true, false), (false, false), (true, true), (true, true)]);
         // 10 s depois de 1970 é outro dia em qualquer fuso; agora é hoje.
         assert_eq!((v[0].time.len(), clock(chat::now()).len()), (11, 5));

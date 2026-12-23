@@ -61,6 +61,12 @@ pub struct Data {
     pub quality: Quality,
     pub recent: Vec<Recent>,
     pub skipped_update: String,
+    /// Frase curta ao lado do nome.
+    pub status: String,
+    /// Mostrar as mensagens do chat que chegam com ele fechado.
+    pub chat_alerts: bool,
+    /// Lembrar as salas. Cada uma guarda a chave de entrada.
+    pub keep_recent: bool,
 }
 impl Default for Data {
     fn default() -> Self {
@@ -77,6 +83,9 @@ impl Default for Data {
             quality: Quality::default(),
             recent: vec![],
             skipped_update: String::new(),
+            status: String::new(),
+            chat_alerts: true,
+            keep_recent: true,
         }
     }
 }
@@ -138,7 +147,26 @@ impl Store {
         }
         self.touch();
     }
+    /// A foto do perfil, já recortada; vazia = sem foto.
+    pub fn photo(&self) -> Vec<u8> {
+        std::fs::read(self.path.with_file_name("foto.jpg")).unwrap_or_default()
+    }
+    pub fn set_photo(&self, b: &[u8]) -> std::io::Result<()> {
+        let p = self.path.with_file_name("foto.jpg");
+        if b.is_empty() {
+            return match std::fs::remove_file(p) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            };
+        }
+        let tmp = p.with_extension("tmp-foto");
+        std::fs::write(&tmp, b)?;
+        std::fs::rename(tmp, p)
+    }
     pub fn remember(&mut self, r: Recent) {
+        if !self.data.keep_recent {
+            return;
+        }
         self.data.recent.retain(|x| x.room != r.room);
         self.data.recent.insert(0, r);
         self.data.recent.truncate(20);

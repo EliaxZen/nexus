@@ -56,7 +56,7 @@ component PersonRow inherits Rectangle {
     HorizontalLayout {
         height: 52px;
         spacing: 12px;
-        VerticalLayout { alignment: center; Avatar { size: 38px; initials: p.initials; tone: p.tone; speaking: p.speaking; } }
+        VerticalLayout { alignment: center; Avatar { size: 38px; initials: p.initials; photo: p.photo; tone: p.tone; speaking: p.speaking; } }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
@@ -223,7 +223,7 @@ export component RoomPage inherits Rectangle {
                             HorizontalLayout {
                                 alignment: center;
                                 Avatar {
-                                    size: 92px; initials: p.initials; tone: p.tone; speaking: p.speaking;
+                                    size: 92px; initials: p.initials; photo: p.photo; tone: p.tone; speaking: p.speaking;
                                     if !p.me: TouchArea { mouse-cursor: pointer; clicked => { App.person-id = p.id; App.modal = Modal.person; } }
                                 }
                             }

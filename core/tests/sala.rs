@@ -160,6 +160,10 @@ async fn conversa_historico_reacao_cartao_e_foto() {
     let Event::Photo { data, .. } = until(&mut ea, |e| matches!(e, Event::Photo { .. })).await else { unreachable!() };
     assert_eq!(data, photo);
     assert!(rb.set_card(who("B"), String::new(), vec![0; 70_000].into()).is_err());
+    // Mudou só o status: o número da foto fica, e ninguém baixa de novo.
+    rb.set_card(who("Beatriz"), "chegou".into(), photo.clone()).unwrap();
+    let Event::Card { card: again, .. } = until(&mut ea, |e| matches!(e, Event::Card { .. })).await else { unreachable!() };
+    assert_eq!((again.status.as_str(), again.photo), ("chegou", card.photo));
     assert_eq!(ra.peers()[0].1.name, "Beatriz");
 }
 
