@@ -1,4 +1,4 @@
-# Versão fixa: o mesmo código precisa gerar o mesmo executável aqui e no CI.
+# Versão fixa: aqui e no CI, o mesmo compilador.
 [toolchain]
 channel = "1.97.0"
 profile = "minimal"

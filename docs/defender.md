@@ -32,7 +32,7 @@ Em 23/12/2026, com as assinaturas 1.467.141.0, a verificação sob demanda num W
 ## O que o projeto faz
 
 - Dados de versão completos e manifesto no `.exe`, sem pedir administrador.
-- O mesmo código gera o mesmo arquivo: caminhos e datas não entram nele.
+- Ferramentas com versão fixa, sem caminhos nem datas no arquivo. Duas montagens saem **quase** iguais: a ordem da lista de DLLs ainda varia com o ligador do Rust, e com ela o SHA-256. Por isso a prova de origem é o atestado, não refazer a montagem.
 - A cada versão, `SHA256SUMS.txt` e um atestado público de origem: `gh attestation verify NEXUS-Windows.exe -R EliaxZen/nexus`.
 - O CI instala o pacote num Windows de verdade e passa o Defender nele antes de alguém baixar.
 

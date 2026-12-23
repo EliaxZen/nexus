@@ -6,7 +6,7 @@ V=$(tools/versao.sh)
 case ${1:?} in
 windows)
   export CARGO_TARGET_DIR=target/win; T=x86_64-pc-windows-gnu
-  # O mesmo código gera o mesmo arquivo, byte a byte: qualquer um pode conferir o que publicamos.
+  # Sem caminhos nem datas no arquivo. Entre duas montagens só muda a ordem da lista de DLLs, que é do ligador.
   export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
   C=${CARGO_HOME:-$HOME/.cargo}
   export RUSTFLAGS="--remap-path-prefix=$PWD=nexus --remap-path-prefix=$C=cargo -C link-arg=-Wl,--no-insert-timestamp"
