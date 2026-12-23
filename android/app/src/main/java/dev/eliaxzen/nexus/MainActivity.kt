@@ -11,12 +11,16 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Point
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -140,8 +144,34 @@ class MainActivity : NativeActivity() {
 
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
+        if (code == ASK_PHOTO) {
+            data?.data?.takeIf { result == RESULT_OK }?.let { u -> Thread { Native.photo(runCatching { photo(u) }.getOrDefault(ByteArray(0))) }.start() }
+            return
+        }
         if (code != ASK_SCREEN) return
         if (result == RESULT_OK && data != null) CallService.share(this, result, data, share) else Native.shareStopped()
+    }
+
+    fun pickPhoto() = runOnUiThread {
+        val i = Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+        runCatching { startActivityForResult(i, ASK_PHOTO) }
+    }
+
+    /** O Android abre o que a galeria tiver, inclusive HEIC, já em pé. Sai um JPEG menor e sem metadados. */
+    private fun photo(u: Uri): ByteArray {
+        val b = if (Build.VERSION.SDK_INT >= 28) {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, u)) { d, info, _ ->
+                val small = minOf(info.size.width, info.size.height)
+                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                d.setTargetSampleSize(maxOf(1, small / 1024))
+            }
+        } else {
+            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(u).use { BitmapFactory.decodeStream(it, null, size) }
+            val o = BitmapFactory.Options().apply { inSampleSize = maxOf(1, minOf(size.outWidth, size.outHeight) / 1024) }
+            contentResolver.openInputStream(u).use { BitmapFactory.decodeStream(it, null, o) }!!
+        }
+        return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
     }
 
     /** O sistema mostra a confirmação e instala por cima, mantendo salas e preferências. */
@@ -164,5 +194,6 @@ class MainActivity : NativeActivity() {
     private companion object {
         const val ASK_MIC = 1
         const val ASK_SCREEN = 2
+        const val ASK_PHOTO = 3
     }
 }

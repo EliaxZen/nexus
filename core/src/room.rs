@@ -737,12 +737,18 @@ impl Room {
     /// Muda como você aparece, com a sala aberta. `photo` vazia = sem foto.
     pub fn set_card(&self, profile: Profile, status: String, photo: Bytes) -> Result<()> {
         ensure!(photo.len() <= MAX_PHOTO, "foto grande demais");
-        let n = if photo.is_empty() { 0 } else { rand::random::<u64>().max(1) };
-        let card = Card { profile, status, photo: n }.clean();
         // Mesma ordem de `attach`: quem entra agora recebe o cartão novo de um jeito ou de outro.
         let peers = self.0.peers.lock().unwrap();
-        *self.0.photo.lock().unwrap() = photo;
-        *self.0.card.lock().unwrap() = card.clone();
+        let (mut now, mut mine) = (self.0.photo.lock().unwrap(), self.0.card.lock().unwrap());
+        // Só o nome mudou: ninguém precisa baixar a foto de novo.
+        let n = if photo.is_empty() { 0 } else if *now == photo { mine.photo } else { rand::random::<u64>().max(1) };
+        let card = Card { profile, status, photo: n }.clean();
+        if card == *mine {
+            return Ok(());
+        }
+        *now = photo;
+        *mine = card.clone();
+        drop((now, mine));
         for p in peers.values().filter(|p| p.extra.social > 0) {
             p.ctl.send(Msg::Card(card.clone())).ok();
         }

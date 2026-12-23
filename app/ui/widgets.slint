@@ -152,8 +152,15 @@ export component Field inherits Rectangle {
     }
 }
 
+// As fotos já vêm redondas. `photo` nos outros lugares é a posição aqui, a partir de 1; 0 = sem foto.
+export global Photos {
+    in property <[image]> list;
+    in property <[image]> small;
+}
+
 export component Avatar inherits Rectangle {
     in property <string> initials;
+    in property <int> photo;
     in property <int> tone;
     in property <length> size: 36px;
     in property <bool> speaking;
@@ -164,7 +171,13 @@ export component Avatar inherits Rectangle {
     border-width: speaking ? 3px : 0px;
     border-color: Theme.mint;
     animate border-width { duration: Theme.fast; }
-    Text {
+    if root.photo > 0: Image {
+        width: root.width - 2 * root.border-width;
+        height: self.width;
+        source: self.width / 1phx > 110 ? Photos.list[root.photo - 1] : Photos.small[root.photo - 1];
+        image-rendering: smooth;
+    }
+    if root.photo == 0: Text {
         text: root.initials;
         color: #171421;
         font-size: root.size * 0.36;

@@ -35,14 +35,30 @@ export component SettingsPage inherits Flickable {
             hint: "Como você aparece nas salas.";
             HorizontalLayout {
                 spacing: 16px;
-                VerticalLayout { alignment: center; Avatar { size: 56px; initials: App.my-initials; tone: App.my-tone; } }
-                VerticalLayout { alignment: center; Tones { } }
+                VerticalLayout { alignment: center; Avatar { size: 72px; initials: App.my-initials; photo: App.my-photo; tone: App.my-tone; } }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        Button { text: App.my-photo > 0 ? "Trocar foto" : "Escolher foto"; clicked => { App.pick-photo(); } }
+                        if App.my-photo > 0: Button { text: "Remover"; kind: Kind.ghost; clicked => { App.remove-photo(); } }
+                    }
+                    if App.my-photo == 0: Tones { }
+                }
             }
             HorizontalLayout {
                 spacing: 8px;
-                Field { text <=> App.my-name; placeholder: "Seu nome"; horizontal-stretch: 1; accepted => { App.save-profile(); } }
-                Button { text: "Salvar"; kind: Kind.primary; enabled: App.my-name != ""; clicked => { App.save-profile(); } }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 8px;
+                    Field { text <=> App.my-name; placeholder: "Seu nome"; accepted => { App.save-profile(); } }
+                    Field { text <=> App.my-status; placeholder: "Status, se quiser. Ex.: Estudando"; accepted => { App.save-profile(); } }
+                }
+                VerticalLayout { alignment: end; Button { text: "Salvar"; kind: Kind.primary; enabled: App.my-name != ""; clicked => { App.save-profile(); } } }
             }
+            Hint { text: "Só quem está na sala com você recebe a foto e o status. Data, local e aparelho não vão junto com a foto."; font-size: 12px; }
         }
 
         Section {
@@ -64,6 +80,22 @@ export component SettingsPage inherits Flickable {
                 chosen(i) => { App.set-theme(i == 1); }
             }
             Toggle { title: "Reduzir animações"; hint: "Telas e botões mudam na hora, sem deslizar."; checked <=> Theme.still; changed(on) => { App.set-still(on); } }
+        }
+
+        Section {
+            title: "Notificações";
+            Toggle {
+                title: "Mensagens do chat";
+                hint: App.mobile ? "Mostra a mensagem que chega com o chat fechado." : "Mostra a mensagem que chega com o chat fechado. Com o NEXUS atrás de outra janela, ele pisca na barra de tarefas.";
+                checked <=> App.chat-alerts;
+                changed => { App.set-options(); }
+            }
+        }
+
+        Section {
+            title: "Privacidade";
+            hint: "Numa conexão direta, quem está na sala consegue ver o seu endereço IP. Não existe servidor do NEXUS guardando conversas, fotos ou salas.";
+            Toggle { title: "Lembrar as salas recentes"; hint: "Cada uma guarda, neste aparelho, a chave para entrar de novo. Ao desligar, as guardadas são apagadas."; checked <=> App.keep-recent; changed => { App.set-options(); } }
         }
 
         Section {

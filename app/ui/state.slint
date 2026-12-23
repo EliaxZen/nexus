@@ -3,6 +3,7 @@ export struct Person {
     id: string,
     name: string,
     initials: string,
+    photo: int,
     tone: int,
     me: bool,
     muted: bool,
@@ -29,6 +30,7 @@ export struct Floater {
 export struct ChatLine {
     name: string,
     initials: string,
+    photo: int,
     tone: int,
     me: bool,
     time: string,
@@ -43,7 +45,7 @@ export struct RecentRoom { name: string, when: string }
 export struct SourceItem { title: string, detail: string, window: bool }
 
 export enum Page { welcome, home, settings, room }
-export enum Modal { none, create, invite, share, update, leave, sound, person, fell, report }
+export enum Modal { none, create, invite, share, update, leave, sound, person, fell, report, photo }
 
 export global App {
     in-out property <Page> page: Page.welcome;
@@ -60,6 +62,21 @@ export global App {
     in-out property <string> my-name;
     in-out property <string> my-initials;
     in-out property <int> my-tone;
+    in property <int> my-photo;
+    in-out property <string> my-status;
+    // Recorte: a imagem escolhida, quanto aproximar e o centro, de 0 a 1.
+    in property <image> crop-image;
+    in-out property <float> crop-zoom: 1;
+    in-out property <float> crop-x: 0.5;
+    in-out property <float> crop-y: 0.5;
+    callback pick-photo();
+    callback use-photo();
+    callback remove-photo();
+
+    // Avisos e privacidade
+    in-out property <bool> chat-alerts: true;
+    in-out property <bool> keep-recent: true;
+    callback set-options();
     in property <[RecentRoom]> recent;
 
     // Sala

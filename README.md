@@ -21,6 +21,7 @@ Depois de instalado, o app avisa quando sai versão nova e se atualiza ali mesmo
 | **Som** | Volume de cada pessoa, da tela e do microfone; tira o ruído e deixa só a voz; filtros, equalizador e avisos |
 | **Chat** | Texto, emojis e links entre quem está na sala. Nada fica guardado: some quando ela esvazia. Quem entra depois recebe as últimas 200 mensagens |
 | **Reações** | Oito, com nome e som, por cima da tela transmitida. O som tem volume próprio e dá para desligar |
+| **Perfil** | Nome, cor, status e foto, com recorte. Sem foto, aparecem as iniciais. Dá para mudar no meio da chamada |
 | **No celular** | Falar, assistir e transmitir a tela com o som dos apps (Android 10 ou mais novo) |
 
 ### Por que é grátis
@@ -45,7 +46,7 @@ Pode ser engano, mas confira antes: cada versão traz o `SHA256SUMS.txt` e um at
 
 ### Privacidade
 
-O link é a chave da sala: quem tem o link entra. O código fica depois do `#`, parte que o navegador não envia a servidor nenhum. Numa conexão direta, os participantes conseguem ver o endereço IP uns dos outros. Nome, salas recentes, preferências e o volume que você deu a cada pessoa ficam só no aparelho. As mensagens do chat ficam só na memória de quem está na sala; quem entra depois com o link recebe até 200 das anteriores. Os atalhos do Windows só consultam as teclas que você escolheu, e só durante a chamada.
+O link é a chave da sala: quem tem o link entra. O código fica depois do `#`, parte que o navegador não envia a servidor nenhum. Numa conexão direta, os participantes conseguem ver o endereço IP uns dos outros. Nome, cor, status e foto vão só para quem está na sala com você. A foto é redesenhada em 256×256 antes de sair do aparelho, então local, data e modelo da câmera não vão junto. Quem recebeu pode guardar uma cópia. Salas recentes, preferências e o volume que você deu a cada pessoa ficam só no aparelho; dá para desligar as salas recentes em Configurações > Privacidade. As mensagens do chat ficam só na memória de quem está na sala; quem entra depois com o link recebe até 200 das anteriores. Os atalhos do Windows só consultam as teclas que você escolheu, e só durante a chamada.
 
 O app guarda um registro técnico no próprio aparelho para ajudar a corrigir falhas. Ele não contém mensagens, nomes, convites nem endereços, e **nada é enviado sozinho**: se o app cair, ele mostra o relatório inteiro e você decide se copia, compartilha ou publica no GitHub. Dá para ver e apagar em Configurações > Diagnóstico. Detalhes em [docs/diagnostico.md](docs/diagnostico.md).
 

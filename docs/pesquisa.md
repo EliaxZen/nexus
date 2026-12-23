@@ -38,6 +38,15 @@ O app desenha com FemtoVG no Windows e Skia no Android. Os dois têm caminho par
 
 Os sons tocam pelo mesmo misturador dos avisos, que já é a referência do cancelamento de eco.
 
+## Foto do perfil
+
+| Opção | Licença | Windows / Android | Decisão |
+|---|---|---|---|
+| [`image`](https://github.com/image-rs/image) só com JPEG, PNG e WebP | MIT/Apache-2.0 | Sim / Sim | **Sim.** Em Rust, com limite de tamanho e de memória ao abrir. O Slint já a trazia |
+| Janela de abrir arquivo do próprio Windows | Do sistema | Só Windows | **Sim.** Nenhuma biblioteca a mais |
+| [`rfd`](https://github.com/PolyMeilex/rfd) | MIT | Sim / Não | Não: não cobre o Android, e uma função do sistema resolve no Windows |
+| Seletor do próprio Android | Do sistema | Só Android | **Sim.** Não pede permissão para ver a galeria. O Android decodifica, então HEIC também serve |
+
 ## Login e sincronização
 
 | Opção | Custo | Exige | Windows / Android | Decisão |
