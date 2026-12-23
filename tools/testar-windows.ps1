@@ -35,7 +35,8 @@ Say "Defender: serviço $($s.AMServiceEnabled), tempo real $($s.RealTimeProtecti
 # As versões publicadas também: uma atualização do Defender pode passar a acusar um arquivo antigo.
 $files = @((Resolve-Path $Installer).Path, $exe)
 try {
-    foreach ($r in Invoke-RestMethod 'https://api.github.com/repos/EliaxZen/nexus/releases?per_page=5') {
+    $published = Invoke-RestMethod 'https://api.github.com/repos/EliaxZen/nexus/releases?per_page=5'
+    foreach ($r in $published) {
         $f = Join-Path $env:RUNNER_TEMP "publicado-$($r.tag_name).exe"
         Invoke-WebRequest ($r.assets | Where-Object name -EQ 'NEXUS-Windows.exe').browser_download_url -OutFile $f
         $files += $f
