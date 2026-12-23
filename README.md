@@ -19,6 +19,7 @@ Depois de instalado, o app avisa quando sai versão nova e se atualiza ali mesmo
 | **FPS** | Máximo do monitor, 30, 60, 120, 144 ou 240 |
 | **Prioridade** | Automática, nitidez, fluidez ou taxa de bits manual, até 300 Mbps |
 | **Som** | Volume de cada pessoa, da tela e do microfone; tira o ruído e deixa só a voz; filtros, equalizador e avisos |
+| **Chat** | Texto, emojis e links entre quem está na sala. Nada fica guardado: some quando ela esvazia. Quem entra depois recebe as últimas 200 mensagens |
 | **No celular** | Falar, assistir e transmitir a tela com o som dos apps (Android 10 ou mais novo) |
 
 ### Por que é grátis
@@ -43,7 +44,7 @@ Pode ser engano, mas confira antes: cada versão traz o `SHA256SUMS.txt` e um at
 
 ### Privacidade
 
-O link é a chave da sala: quem tem o link entra. O código fica depois do `#`, parte que o navegador não envia a servidor nenhum. Numa conexão direta, os participantes conseguem ver o endereço IP uns dos outros. Nome, salas recentes, preferências e o volume que você deu a cada pessoa ficam só no aparelho. Os atalhos do Windows só consultam as teclas que você escolheu, e só durante a chamada.
+O link é a chave da sala: quem tem o link entra. O código fica depois do `#`, parte que o navegador não envia a servidor nenhum. Numa conexão direta, os participantes conseguem ver o endereço IP uns dos outros. Nome, salas recentes, preferências e o volume que você deu a cada pessoa ficam só no aparelho. As mensagens do chat ficam só na memória de quem está na sala; quem entra depois com o link recebe até 200 das anteriores. Os atalhos do Windows só consultam as teclas que você escolheu, e só durante a chamada.
 
 O app guarda um registro técnico no próprio aparelho para ajudar a corrigir falhas. Ele não contém mensagens, nomes, convites nem endereços, e **nada é enviado sozinho**: se o app cair, ele mostra o relatório inteiro e você decide se copia, compartilha ou publica no GitHub. Dá para ver e apagar em Configurações > Diagnóstico. Detalhes em [docs/diagnostico.md](docs/diagnostico.md).
 

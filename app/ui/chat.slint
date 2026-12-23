@@ -1,0 +1,176 @@
+import { Theme, Icons } from "theme.slint";
+import { Label, Hint, Title, Icon, IconButton, Avatar, Field, Appear } from "widgets.slint";
+import { App, ChatLine } from "state.slint";
+
+// Bolinha com quantas mensagens ainda não foram lidas.
+export component Badge inherits Rectangle {
+    in property <int> count;
+    visible: count > 0;
+    width: max(18px, n.preferred-width + 10px);
+    height: 18px;
+    border-radius: 9px;
+    background: Theme.danger-bg;
+    n := Text { text: root.count > 99 ? "99+" : root.count; color: #ffffff; font-size: 11px; font-weight: 700; }
+}
+
+component Message inherits Rectangle {
+    in property <ChatLine> m;
+    over := TouchArea { }
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 10px;
+        padding-top: m.head ? 12px : 3px;
+        spacing: 10px;
+        VerticalLayout {
+            width: 32px;
+            alignment: start;
+            if m.head: Avatar { size: 32px; initials: m.initials; tone: m.tone; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+            if m.head: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Label { text: m.me ? "Você" : m.name; font-weight: 650; font-size: 13px; max-width: 160px; }
+                Hint { text: m.time + (m.past ? " · repassada" : ""); font-size: 11px; vertical-alignment: center; wrap: no-wrap; }
+            }
+            Text {
+                // Uma palavra enorme quebra em vez de alargar o painel.
+                min-width: 0px;
+                text: m.text;
+                color: Theme.text;
+                font-size: 14px;
+                wrap: word-wrap;
+                accessible-label: (m.me ? "Você" : m.name) + ": " + m.text;
+            }
+            // O endereço inteiro à vista: o texto da mensagem não consegue disfarçar para onde ele leva.
+            for u in m.links: Rectangle {
+                border-radius: 8px;
+                background: lt.has-hover ? Theme.surface-3 : Theme.surface-2;
+                animate background { duration: Theme.fast; }
+                accessible-role: button;
+                accessible-label: "Abrir " + u;
+                accessible-action-default => { App.open-link(u); }
+                lt := TouchArea { mouse-cursor: pointer; clicked => { App.open-link(u); } }
+                HorizontalLayout {
+                    padding: 8px; padding-left: 10px; padding-right: 10px;
+                    spacing: 8px;
+                    VerticalLayout { alignment: center; Icon { icon: Icons.link; tint: Theme.primary; width: 15px; height: 15px; } }
+                    Text { text: u; color: Theme.primary; font-size: 12px; wrap: char-wrap; min-width: 0px; horizontal-stretch: 1; }
+                }
+            }
+        }
+        VerticalLayout {
+            width: 28px;
+            alignment: start;
+            Rectangle {
+                height: 28px;
+                border-radius: 6px;
+                opacity: App.mobile || over.has-hover || ct.has-hover ? 1 : 0;
+                animate opacity { duration: Theme.fast; }
+                background: ct.has-hover ? Theme.surface-3 : transparent;
+                accessible-role: button;
+                accessible-label: "Copiar mensagem";
+                accessible-action-default => { App.copy-text(m.text); }
+                Icon { icon: Icons.copy; tint: Theme.muted; width: 15px; height: 15px; }
+                ct := TouchArea { mouse-cursor: pointer; clicked => { App.copy-text(m.text); } }
+            }
+        }
+    }
+}
+
+component EmojiPicker inherits Rectangle {
+    callback picked(string);
+    property <[string]> all: [
+        "😀", "😂", "🤣", "😊", "😍", "😘", "😎", "🤔", "😏", "🙄", "😅", "😢", "😭", "😡", "🤯", "😱",
+        "🥳", "😴", "🤡", "💀", "👻", "🤖", "🙈", "👀", "👍", "👎", "👏", "🙌", "🙏", "👋", "💪", "🤝",
+        "👌", "🤞", "❤️", "💔", "💜", "🔥", "✨", "⭐", "🎉", "🎂", "🎮", "🎧", "🎬", "🏆", "⚽", "🍕",
+        "🍔", "🍿", "☕", "🍺", "🚀", "💡", "✅", "❌", "❓", "❗", "💯", "😬",
+    ];
+    property <int> columns: max(1, floor((self.width - 16px) / 40px));
+    height: 176px;
+    background: Theme.surface-2;
+    Rectangle { y: 0; height: 1px; background: Theme.border; }
+    Flickable {
+        y: 1px;
+        content-height: ceil(root.all.length / root.columns) * 40px + 16px;
+        for e[i] in root.all: Rectangle {
+            x: 8px + mod(i, root.columns) * 40px;
+            y: 8px + floor(i / root.columns) * 40px;
+            width: 40px; height: 40px;
+            border-radius: 8px;
+            background: et.has-hover ? Theme.surface-3 : transparent;
+            accessible-role: button;
+            accessible-label: e;
+            accessible-action-default => { root.picked(e); }
+            et := TouchArea { mouse-cursor: pointer; clicked => { root.picked(e); } }
+            Text { text: e; font-size: 22px; }
+        }
+    }
+}
+
+export component ChatPanel inherits Rectangle {
+    in property <bool> compact;
+    property <bool> picking;
+    // Quem subiu para ler não é puxado de volta a cada mensagem.
+    property <bool> stick: true;
+    property <bool> long: field.text.character-count > 2000;
+    background: Theme.surface;
+    function send() {
+        if (!long && App.send-chat(field.text)) { field.text = ""; root.picking = false; root.stick = true; list.down(); }
+    }
+    TouchArea { }
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: 16px; padding-right: 8px;
+            height: 56px;
+            spacing: 6px;
+            Title { text: "Chat"; font-size: 17px; vertical-alignment: center; horizontal-stretch: 1; }
+            VerticalLayout { alignment: center; IconButton { icon: Icons.x; label: "Fechar chat"; clicked => { App.chat-open = false; } } }
+        }
+        Hint {
+            x: 16px;
+            width: parent.width - 32px;
+            font-size: 12px;
+            text: "Só quem está na sala lê. As mensagens somem quando ela esvazia, e quem entra depois recebe as últimas 200."
+                + (App.no-chat != "" ? "\n" + App.no-chat + " está numa versão antiga do NEXUS e não vê o chat." : "");
+        }
+        list := Flickable {
+            vertical-stretch: 1;
+            max-height: 100000px;
+            content-height: lines.preferred-height;
+            function down() { self.content-y = min(0px, self.height - self.content-height); }
+            flicked => { root.stick = self.content-y + self.content-height - self.height < 40px; }
+            changed content-height => { if (root.stick) { self.down(); } }
+            changed height => { if (root.stick) { self.down(); } }
+            init => { self.down(); }
+            lines := VerticalLayout {
+                width: parent.width;
+                padding-bottom: 12px;
+                alignment: start;
+                for m in App.chat: Message { m: m; }
+                if App.chat.length == 0: VerticalLayout {
+                    padding: 28px;
+                    Hint { text: "Nada por aqui ainda."; horizontal-alignment: center; }
+                }
+            }
+        }
+        if root.picking: EmojiPicker { picked(e) => { field.text += e; field.focus-input(); } }
+        Rectangle {
+            height: root.long ? 86px : 64px;
+            Rectangle { y: 0; height: 1px; background: Theme.border; }
+            VerticalLayout {
+                padding: 9px;
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    IconButton { icon: Icons.smile; label: "Emojis"; active: root.picking; clicked => { root.picking = !root.picking; } }
+                    field := Field { placeholder: "Mensagem"; horizontal-stretch: 1; accepted => { root.send(); } }
+                    IconButton { icon: Icons.send; label: "Enviar mensagem"; active: field.text != "" && !root.long; clicked => { root.send(); } }
+                }
+                if root.long: Hint { text: "Passou de 2.000 letras: " + field.text.character-count + "."; color: Theme.danger; font-size: 12px; }
+            }
+        }
+    }
+    init => { if (!App.mobile) { field.focus-input(); } }
+}

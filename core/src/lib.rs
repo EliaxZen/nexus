@@ -1,5 +1,6 @@
 //! Núcleo do NEXUS: tudo que não é tela. O app (`app/`) só desenha e chama isto.
 pub mod capture;
+pub mod chat;
 pub mod diag;
 pub mod invite;
 pub mod proto;

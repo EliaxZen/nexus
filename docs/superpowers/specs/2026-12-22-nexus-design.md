@@ -43,8 +43,10 @@ O protocolo muda uma única vez, na etapa 4, já com foto, chat e reações.
 - **Compatibilidade:** continua `nexus/1`. O `Extra` no fim da primeira mensagem, que a 0.1 ignora, ganha um campo com o que cada lado entende. `Profile`, `State` e as mensagens atuais não mudam de formato; as novas entram no fim de `Msg` e só vão para quem declarou que as entende. Quem tem versão antiga segue com voz e tela, e o app avisa que aquela pessoa não vê o chat.
 - **O `Extra` precisa crescer sem quebrar a 0.2**, que lê só o primeiro byte: os campos novos vão depois dele, e a falta deles vale zero. Há teste para as três versões.
 - **Chat:** texto de até 2.000 caracteres, com limite de mensagens por pessoa. O texto vai para a tela como texto puro; link só abre com toque, se for `http` ou `https`.
-- **Histórico:** fica na memória de quem está na sala e some quando ela esvazia. Quem entra depois recebe as últimas 200 mensagens de uma pessoa presente. O app diz isso no chat. Essas mensagens antigas passam por quem as repassa, que poderia alterá-las; por isso aparecem marcadas como anteriores à entrada.
+- **Links** aparecem num botão com o endereço inteiro, debaixo da mensagem. O texto em si nunca é interpretado.
+- **Histórico:** fica na memória de quem está na sala e some quando ela esvazia. Quem entra depois recebe as últimas 200 mensagens de uma pessoa presente. O app diz isso no chat. Essas mensagens antigas passam por quem as repassa, que poderia alterá-las; por isso aparecem marcadas como repassadas. Quem cai e volta pede de novo, e o que já tinha não se repete.
 - **Reações:** uma lista fixa de números, não texto livre; o som é escolha de quem ouve.
+- **Cartão** (nome, cor, status e número da foto): pode mudar com a sala aberta.
 - **Foto:** 256×256, recodificada no aparelho (o que elimina o EXIF), em fluxo próprio com limite de 64 KB, pedida só quando o resumo dela muda. Quem recebe decodifica com limite de tamanho.
 - **Google:** guarda perfil e preferências na pasta oculta do app no Drive da pessoa. A chave do aparelho nunca sobe; salas recentes, só com opção separada.
 

@@ -1,9 +1,10 @@
 //! Liga os botões da tela ao núcleo. Tudo que demora roda no tokio; a tela só é mexida na thread dela.
 use crate::view::Screen;
 use crate::people;
-use crate::{App, MainWindow, Modal, Page, Person, RecentRoom, Sound, SourceItem, Theme, platform};
+use crate::{App, ChatLine, MainWindow, Modal, Page, Person, RecentRoom, Sound, SourceItem, Theme, platform};
 use iroh::EndpointId;
 use nexus_core::diag::{self, Fall};
+use nexus_core::chat;
 use nexus_core::capture::{self, Area, Sharing, Source};
 use nexus_core::invite::Invite;
 use nexus_core::proto::{Profile, State};
@@ -226,6 +227,7 @@ impl Shared {
         ui.global::<Theme>().set_light(d.light);
         ui.global::<Theme>().set_still(d.still);
         a.set_people(list(vec![]));
+        a.set_chat(list(vec![]));
         if let Some(p) = &d.profile {
             a.set_my_name(p.name.as_str().into());
             a.set_my_initials(initials(&p.name));
@@ -305,6 +307,25 @@ impl Shared {
         on!(on_leave, |s, a| {
             s.leave();
             a.set_modal(Modal::None);
+        });
+        on!(on_send_chat, |s, a, text| {
+            let Some(room) = s.room().filter(|_| !text.trim().is_empty()) else { return false };
+            if room.say(&text).is_none() {
+                s.toast("Calma! Espere um segundo para mandar a próxima.", true);
+                return false;
+            }
+            s.show_chat(&a);
+            true
+        });
+        on!(on_open_link, |s, a, url| {
+            // Só o que o próprio filtro reconhece como endereço da web chega ao sistema.
+            if chat::links(&url).first().is_some_and(|u| *u == url.as_str()) {
+                platform::open_url(&url);
+            }
+        });
+        on!(on_copy_text, |s, a, text| {
+            let ok = platform::copy(&text);
+            s.toast(if ok { "Mensagem copiada." } else { "Não consegui copiar." }, !ok);
         });
         on!(on_toggle_mute, |s, a| s.toggle_mute());
         on!(on_toggle_deafen, |s, a| s.toggle_deafen());
@@ -496,6 +517,9 @@ impl Shared {
             a.set_deafened(false);
             a.set_sharing(false);
             a.set_in_call(true);
+            a.set_chat_open(false);
+            a.set_unread(0);
+            s.show_chat(&a);
             s.refresh_room(&a);
             a.set_page(Page::Room);
             s.show_call();
@@ -567,6 +591,41 @@ impl Shared {
                     _ => {}
                 }
             }
+            Event::Chat(l) => {
+                drop(c);
+                self.ui(move |s, a| {
+                    s.show_chat(&a);
+                    if !a.get_chat_seen() {
+                        a.set_unread(a.get_unread() + 1);
+                        let short: String = l.text.replace('\n', " ").chars().take(80).collect();
+                        s.toast(format!("{}: {short}", l.author.name), false);
+                    }
+                });
+            }
+            Event::Past => {
+                drop(c);
+                self.ui(|s, a| s.show_chat(&a));
+            }
+            Event::Card { id, card } => {
+                if let Some(m) = c.members.get_mut(&id) {
+                    m.profile = card.profile;
+                }
+            }
+            // As telas de reação e de foto vêm nas próximas etapas; o protocolo já as entende.
+            Event::Reaction { .. } | Event::Photo { .. } => {}
+        }
+    }
+
+    fn show_chat(&self, a: &App) {
+        let Some(room) = self.room() else { return };
+        let v = chat_rows(&room.lines(), room.me());
+        let model = a.get_chat();
+        let Some(m) = model.as_any().downcast_ref::<VecModel<ChatLine>>() else { return };
+        // O comum é uma a mais no fim: só ela aparece, sem redesenhar o resto.
+        if v.len() == m.row_count() + 1 && m.iter().zip(&v).all(|(x, y)| same_line(&x, y)) {
+            m.extend(v.into_iter().last());
+        } else {
+            m.set_vec(v);
         }
     }
 
@@ -877,6 +936,7 @@ impl Shared {
         if let Some(r) = self.room() {
             a.set_room_name(r.name().into());
             a.set_invite_link(r.invite().link().into());
+            a.set_no_chat(r.without_chat().join(", ").into());
         }
     }
 
@@ -1047,6 +1107,39 @@ impl Shared {
     }
 }
 
+/// Mensagens seguidas da mesma pessoa, em até cinco minutos, ficam sob um nome só.
+fn chat_rows(v: &[chat::Line], me: EndpointId) -> Vec<ChatLine> {
+    let mut last: Option<&chat::Line> = None;
+    v.iter()
+        .map(|l| {
+            let head = last.replace(l).is_none_or(|p| p.from != l.from || p.past != l.past || p.author != l.author || l.at.abs_diff(p.at) > 300);
+            ChatLine {
+                name: l.author.name.as_str().into(),
+                initials: initials(&l.author.name),
+                tone: l.author.color as i32,
+                me: l.from == me,
+                time: clock(l.at).into(),
+                text: l.text.as_str().into(),
+                links: list(chat::links(&l.text).into_iter().map(SharedString::from).collect()),
+                head,
+                past: l.past,
+            }
+        })
+        .collect()
+}
+/// Sem `links`: cada lista é um modelo próprio, e a comparação delas é por endereço.
+fn same_line(a: &ChatLine, b: &ChatLine) -> bool {
+    (&a.name, &a.time, &a.text, a.head, a.past, a.me) == (&b.name, &b.time, &b.text, b.head, b.past, b.me)
+}
+/// Hora do dia; de outro dia, com a data.
+fn clock(at: u64) -> String {
+    use jiff::{Timestamp, tz::TimeZone};
+    // Sem saber o fuso, melhor nenhuma hora do que a errada.
+    let (Ok(t), Ok(tz)) = (Timestamp::from_second(at as i64), TimeZone::try_system()) else { return String::new() };
+    let (t, now) = (t.to_zoned_datetime(tz.clone()), Timestamp::now().to_zoned_datetime(tz));
+    t.strftime(if t.date() == now.date() { "%H:%M" } else { "%d/%m %H:%M" }).to_string()
+}
+
 fn quality(a: &App) -> Quality {
     let at = |i: i32, n: usize| (i.max(0) as usize).min(n - 1);
     Quality {
@@ -1057,5 +1150,20 @@ fn quality(a: &App) -> Quality {
         audio: a.get_share_audio(),
         own_audio: a.get_own_audio(),
         rich_audio: a.get_rich_audio(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mensagens_seguidas_ficam_sob_um_nome_so() {
+        let id = |i| iroh::SecretKey::from_bytes(&[i; 32]).public();
+        let l = |who, at, past| chat::Line { id: at, from: id(who), author: Profile { name: "Ana Beatriz".into(), color: 1 }, at, text: "veja https://a.com".into(), past };
+        let v = chat_rows(&[l(1, 10, true), l(1, 20, false), l(1, 30, false), l(2, 40, false), l(2, 900, false)], id(2));
+        assert_eq!(v.iter().map(|x| (x.head, x.me)).collect::<Vec<_>>(), [(true, false), (true, false), (false, false), (true, true), (true, true)]);
+        // 10 s depois de 1970 é outro dia em qualquer fuso; agora é hoje.
+        assert_eq!((v[0].time.len(), clock(chat::now()).len()), (11, 5));
+        assert_eq!((v[0].initials.as_str(), v[0].links.row_count()), ("AB", 1));
     }
 }

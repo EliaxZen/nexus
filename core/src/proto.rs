@@ -53,9 +53,51 @@ pub struct Hello {
 pub struct Extra {
     /// 1 = pacotes de som com hora e cópias de segurança, e [`Msg::Heard`].
     pub audio: u8,
+    /// 1 = chat, reações, cartão e foto: da mensagem [`Msg::Chat`] em diante e o fluxo [`PHOTO`]. A 0.2 não manda este campo.
+    pub social: u8,
 }
 impl Extra {
-    pub const MINE: Self = Self { audio: 1 };
+    pub const MINE: Self = Self { audio: 1, social: 1 };
+    /// Campo por campo, porque cada versão manda até onde conhece. Os próximos entram no fim, e a falta vale zero.
+    fn read(b: &[u8]) -> Self {
+        let mut e = Self::default();
+        if let Ok((audio, b)) = postcard::take_from_bytes(b) {
+            e.audio = audio;
+            e.social = postcard::from_bytes(b).unwrap_or_default();
+        }
+        e
+    }
+}
+
+/// Primeiro byte de um fluxo que traz uma foto. 0 e 1 são vídeo: veja `watch_request` em `room.rs`.
+pub const PHOTO: u8 = 2;
+/// Foto já reduzida e recodificada por quem manda.
+pub const MAX_PHOTO: usize = 64 * 1024;
+
+/// Uma mensagem antiga, contada por alguém que já estava na sala.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Past {
+    pub id: u64,
+    pub from: EndpointId,
+    pub author: Profile,
+    pub at: u64,
+    pub text: String,
+}
+
+/// O que a pessoa mostra de si e pode mudar com a sala aberta.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Card {
+    pub profile: Profile,
+    pub status: String,
+    /// Muda quando a foto muda; 0 = sem foto. Quem quiser a foto pede com [`Msg::WantPhoto`].
+    pub photo: u64,
+}
+impl Card {
+    pub fn clean(mut self) -> Self {
+        self.profile = self.profile.clean();
+        self.status = self.status.chars().filter(|c| !c.is_control()).take(80).collect::<String>().trim().to_owned();
+        self
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -80,6 +122,16 @@ pub enum Msg {
     // Daqui para baixo, só para quem mandou o `Extra` correspondente: a 0.1 desliga ao ver algo que não conhece.
     /// Quantos % dos seus pacotes de voz não chegaram no último segundo.
     Heard(u8),
+    // Daqui para baixo, `Extra::social`.
+    Chat { id: u64, text: String },
+    /// Conte o que foi dito antes de eu chegar.
+    WantPast,
+    /// Um pedaço da resposta; o último vem com `end`.
+    Past { lines: Vec<Past>, end: bool },
+    /// Número da reação numa lista fixa.
+    React(u8),
+    Card(Card),
+    WantPhoto,
 }
 
 pub async fn write<T: Serialize>(s: &mut SendStream, m: &T) -> Result<()> {
@@ -109,7 +161,7 @@ pub async fn read<T: DeserializeOwned>(r: &mut RecvStream) -> Result<T> {
 pub async fn read_first<T: DeserializeOwned>(r: &mut RecvStream) -> Result<(T, Extra)> {
     let b = body(r).await?;
     let (t, rest) = postcard::take_from_bytes(&b)?;
-    Ok((t, postcard::from_bytes(rest).unwrap_or_default()))
+    Ok((t, Extra::read(rest)))
 }
 
 /// `None` = mensagem de uma versão mais nova, que esta não conhece: segue a conversa sem ela.
@@ -133,6 +185,31 @@ mod tests {
         assert_eq!(postcard::from_bytes::<Hello01>(&new).unwrap(), Hello01 { room: [7; 16], profile: p.clone() });
         let old = postcard::to_stdvec(&Hello01 { room: [7; 16], profile: p }).unwrap();
         let (_, rest) = postcard::take_from_bytes::<Hello>(&old).unwrap();
-        assert!(postcard::from_bytes::<Extra>(rest).is_err());
+        assert_eq!(Extra::read(rest), Extra::default());
+    }
+
+    /// Como a versão 0.2 define o que vem depois da primeira mensagem.
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    struct Extra02 {
+        audio: u8,
+    }
+    #[test]
+    fn a_0_2_entende_o_extra_novo_e_a_nova_entende_o_dela() {
+        let new = postcard::to_stdvec(&Extra::MINE).unwrap();
+        assert_eq!(postcard::from_bytes::<Extra02>(&new).unwrap(), Extra02 { audio: 1 });
+        assert_eq!(Extra::read(&postcard::to_stdvec(&Extra02 { audio: 1 }).unwrap()), Extra { audio: 1, social: 0 });
+        // Uma versão futura, com mais campos.
+        assert_eq!(Extra::read(&[1, 1, 7, 9]), Extra::MINE);
+    }
+
+    #[test]
+    fn os_numeros_das_mensagens_nao_mudam() {
+        let n = |m: &Msg| postcard::to_stdvec(m).unwrap()[0];
+        let card = Card { profile: Profile { name: "Ana".into(), color: 0 }, status: String::new(), photo: 0 };
+        let all = [
+            Msg::State(State::default()), Msg::Peers(vec![]), Msg::Watch(true), Msg::KeyFrame, Msg::Got(0), Msg::Bye, Msg::Heard(0),
+            Msg::Chat { id: 0, text: String::new() }, Msg::WantPast, Msg::Past { lines: vec![], end: true }, Msg::React(0), Msg::Card(card), Msg::WantPhoto,
+        ];
+        assert_eq!(all.iter().map(n).collect::<Vec<_>>(), (0..13).collect::<Vec<u8>>());
     }
 }

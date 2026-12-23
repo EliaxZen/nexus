@@ -1,6 +1,7 @@
 //! Sala em malha: cada pessoa se conecta direto a todas as outras, com criptografia de ponta a ponta.
+use crate::chat::{self, Brake, Line, Log};
 use crate::invite::Invite;
-use crate::proto::{self, ALPN, Extra, Hello, MAX_FRAME, Msg, Profile, ShareInfo, State, Welcome};
+use crate::proto::{self, ALPN, Card, Extra, Hello, MAX_FRAME, MAX_PHOTO, Msg, PHOTO, Past, Profile, ShareInfo, State, Welcome};
 use crate::video::{Codec, Packet};
 use crate::voice::codec::samples;
 use anyhow::{Result, anyhow, bail, ensure};
@@ -25,6 +26,13 @@ pub enum Event {
     State { id: EndpointId, state: State },
     /// Caiu e está tentando voltar.
     Reconnecting { id: EndpointId },
+    Chat(Line),
+    /// Chegou parte do que foi dito antes: releia com [`Room::lines`].
+    Past,
+    Reaction { id: EndpointId, kind: u8 },
+    Card { id: EndpointId, card: Card },
+    /// Ainda por conferir: quem mostra precisa decodificar com limite de tamanho.
+    Photo { id: EndpointId, data: Bytes },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -160,12 +168,15 @@ struct Peer {
     extra: Extra,
     copies: Copies,
     viewer: Option<Viewer>,
+    /// Pedi a foto e ela ainda não chegou.
+    photo_due: bool,
 }
 
 struct Inner {
     ep: Endpoint,
     secret: [u8; 16],
-    profile: Profile,
+    card: Mutex<Card>,
+    photo: Mutex<Bytes>,
     name: Mutex<String>,
     peers: Mutex<HashMap<EndpointId, Peer>>,
     state: Mutex<State>,
@@ -174,6 +185,16 @@ struct Inner {
     need_key: AtomicBool,
     sent: [Mutex<Sent>; 2],
     closed: AtomicBool,
+    log: Mutex<Log>,
+    brake: Mutex<Brake>,
+    /// Posso ter perdido conversa: pergunto ao próximo que conectar.
+    want_past: AtomicBool,
+    asked: Mutex<Option<EndpointId>>,
+}
+impl Inner {
+    fn profile(&self) -> Profile {
+        self.card.lock().unwrap().profile.clone()
+    }
 }
 
 /// Uma por app: guarda a identidade e a conexão com a internet; as salas usam ela.
@@ -244,7 +265,8 @@ impl Node {
         let inner = Arc::new(Inner {
             ep: self.ep.clone(),
             secret,
-            profile: profile.clean(),
+            card: Mutex::new(Card { profile: profile.clean(), status: String::new(), photo: 0 }),
+            photo: Default::default(),
             name: Mutex::new(name),
             peers: Default::default(),
             state: Default::default(),
@@ -253,13 +275,20 @@ impl Node {
             need_key: AtomicBool::new(true),
             sent: Default::default(),
             closed: AtomicBool::new(false),
+            log: Default::default(),
+            brake: Mutex::new(Brake::new(5, Duration::from_secs(1))),
+            want_past: AtomicBool::new(true),
+            asked: Default::default(),
         });
         *self.current.lock().unwrap() = Arc::downgrade(&inner);
         (Room(inner), rx)
     }
 
     pub fn create(&self, name: &str, profile: Profile, sink: Arc<dyn Sink>) -> (Room, mpsc::UnboundedReceiver<Event>) {
-        self.room(rand::random(), clean_room(name), profile, sink)
+        let r = self.room(rand::random(), clean_room(name), profile, sink);
+        // Sala nova não tem passado para alguém contar.
+        r.0.0.want_past.store(false, Relaxed);
+        r
     }
 
     /// Reabre uma sala conhecida mesmo que não haja ninguém nela.
@@ -316,7 +345,7 @@ async fn welcome(conn: Connection, room: Weak<Inner>) -> Result<()> {
             } else {
                 let ids = peers.keys().copied().filter(|p| *p != id).collect();
                 drop(peers);
-                let yes = Welcome::Ok { profile: r.profile.clone(), room_name: r.name.lock().unwrap().clone(), peers: ids };
+                let yes = Welcome::Ok { profile: r.profile(), room_name: r.name.lock().unwrap().clone(), peers: ids };
                 Ok((yes, r.clone()))
             }
         }
@@ -341,7 +370,7 @@ fn dial(r: &Arc<Inner>, addr: EndpointAddr) -> std::pin::Pin<Box<dyn Future<Outp
     Box::pin(async move {
         let conn = r.ep.connect(addr, ALPN).await?;
         let (mut tx, mut rx) = conn.open_bi().await?;
-        proto::write(&mut tx, &(Hello { room: r.secret, profile: r.profile.clone() }, Extra::MINE)).await?;
+        proto::write(&mut tx, &(Hello { room: r.secret, profile: r.profile() }, Extra::MINE)).await?;
         let (answer, extra) = proto::read_first(&mut rx).await?;
         match answer {
             Welcome::NotHere => bail!(Refused("Essa pessoa não está mais na sala. Peça um convite novo.")),
@@ -380,7 +409,18 @@ fn attach(r: &Arc<Inner>, conn: Connection, mut tx: iroh::endpoint::SendStream, 
     let others: Vec<_> = {
         let mut peers = r.peers.lock().unwrap();
         ctl.send(Msg::State(r.state.lock().unwrap().clone())).ok();
-        if let Some(old) = peers.insert(id, Peer { conn: conn.clone(), ctl, profile: profile.clone(), extra, copies: Copies::default(), viewer: None }) {
+        if extra.social > 0 {
+            let card = r.card.lock().unwrap().clone();
+            if card.photo != 0 || !card.status.is_empty() {
+                ctl.send(Msg::Card(card)).ok();
+            }
+            // Conexão trocada também é um buraco na conversa.
+            if r.want_past.swap(false, Relaxed) | peers.contains_key(&id) {
+                *r.asked.lock().unwrap() = Some(id);
+                ctl.send(Msg::WantPast).ok();
+            }
+        }
+        if let Some(old) = peers.insert(id, Peer { conn: conn.clone(), ctl, profile: profile.clone(), extra, copies: Copies::default(), viewer: None, photo_due: false }) {
             old.conn.close(1u32.into(), b"trocada");
         }
         for p in peers.values() {
@@ -419,8 +459,8 @@ fn attach(r: &Arc<Inner>, conn: Connection, mut tx: iroh::endpoint::SendStream, 
         while let Ok(s) = c2.accept_uni().await {
             let r = r2.clone();
             tokio::spawn(async move {
-                if let Err(e) = read_video(&r, id, s).await {
-                    tracing::debug!("vídeo de {} terminou: {e:#}", id.fmt_short());
+                if let Err(e) = read_stream(&r, id, s).await {
+                    tracing::debug!("fluxo de {} terminou: {e:#}", id.fmt_short());
                 }
             });
         }
@@ -429,6 +469,12 @@ fn attach(r: &Arc<Inner>, conn: Connection, mut tx: iroh::endpoint::SendStream, 
     let r = r.clone();
     tokio::spawn(async move {
         let mut bye = false;
+        // Mais folgados que os de quem manda: só seguram quem não usa o app.
+        let mut chats = Brake::new(10, Duration::from_millis(500));
+        let mut reacts = Brake::new(10, Duration::from_millis(200));
+        let mut cards = Brake::new(20, Duration::from_secs(1));
+        let mut asks = Brake::new(4, Duration::from_secs(5));
+        let mut told = 0;
         while let Ok(m) = proto::read_known::<Msg>(&mut rx).await {
             let Some(m) = m else { continue };
             match m {
@@ -450,6 +496,53 @@ fn attach(r: &Arc<Inner>, conn: Connection, mut tx: iroh::endpoint::SendStream, 
                     bye = true;
                     break;
                 }
+                Msg::Chat { id: n, text } => {
+                    let author = r.peers.lock().unwrap().get(&id).map(|p| p.profile.clone());
+                    if let (true, Some(text), Some(author)) = (chats.pass(), chat::clean(&text), author) {
+                        let l = Line { id: n, from: id, author, at: chat::now(), text, past: false };
+                        if r.log.lock().unwrap().add(l.clone()) {
+                            r.events.send(Event::Chat(l)).ok();
+                        }
+                    }
+                }
+                Msg::WantPast => {
+                    if asks.pass() {
+                        let mut parts = r.log.lock().unwrap().parts();
+                        let last = parts.pop().unwrap_or_default();
+                        if let Some(p) = r.peers.lock().unwrap().get(&id) {
+                            parts.into_iter().for_each(|lines| drop(p.ctl.send(Msg::Past { lines, end: false })));
+                            p.ctl.send(Msg::Past { lines: last, end: true }).ok();
+                        }
+                    }
+                }
+                Msg::Past { lines, end } => take_past(&r, id, lines, end, &mut told),
+                Msg::React(kind) => {
+                    if reacts.pass() {
+                        r.events.send(Event::Reaction { id, kind }).ok();
+                    }
+                }
+                Msg::Card(card) => {
+                    if cards.pass() {
+                        let card = card.clean();
+                        if let Some(p) = r.peers.lock().unwrap().get_mut(&id) {
+                            p.profile = card.profile.clone();
+                        }
+                        r.events.send(Event::Card { id, card }).ok();
+                    }
+                }
+                Msg::WantPhoto => {
+                    let photo = r.photo.lock().unwrap().clone();
+                    if asks.pass() && !photo.is_empty() {
+                        let conn = conn.clone();
+                        tokio::spawn(async move {
+                            let mut s = conn.open_uni().await?;
+                            s.write_all(&[PHOTO]).await?;
+                            s.write_all(&photo).await?;
+                            s.finish()?;
+                            anyhow::Ok(())
+                        });
+                    }
+                }
             }
         }
         conn.close(0u32.into(), b"fim");
@@ -461,6 +554,14 @@ fn attach(r: &Arc<Inner>, conn: Connection, mut tx: iroh::endpoint::SendStream, 
         };
         if !gone {
             return;
+        }
+        // Caiu sem se despedir: o que disserem até voltar eu não ouvi.
+        {
+            let mut asked = r.asked.lock().unwrap();
+            if !bye || *asked == Some(id) {
+                *asked = None;
+                r.want_past.store(true, Relaxed);
+            }
         }
         if !bye && dialed && !r.closed.load(Relaxed) {
             r.events.send(Event::Reconnecting { id }).ok();
@@ -476,6 +577,27 @@ fn attach(r: &Arc<Inner>, conn: Connection, mut tx: iroh::endpoint::SendStream, 
         }
         r.events.send(Event::Left { id }).ok();
     });
+}
+
+/// Só de quem eu perguntei, e só o que cabe numa resposta.
+fn take_past(r: &Inner, id: EndpointId, lines: Vec<Past>, end: bool, told: &mut usize) {
+    let mut asked = r.asked.lock().unwrap();
+    if *asked != Some(id) {
+        return;
+    }
+    *told += lines.len();
+    if end || *told >= chat::KEEP {
+        (*asked, *told) = (None, 0);
+    }
+    drop(asked);
+    let mut log = r.log.lock().unwrap();
+    for p in lines.into_iter().take(chat::KEEP) {
+        if let Some(text) = chat::clean(&p.text) {
+            log.add(Line { id: p.id, from: p.from, author: p.author.clean(), at: p.at.min(chat::now()), text, past: true });
+        }
+    }
+    drop(log);
+    r.events.send(Event::Past).ok();
 }
 
 /// (ida e volta, conexão direta?) do caminho em uso.
@@ -521,9 +643,16 @@ fn watch_request(r: &Arc<Inner>, id: EndpointId, conn: &Connection, on: bool) {
     });
 }
 
-async fn read_video(r: &Inner, id: EndpointId, mut s: iroh::endpoint::RecvStream) -> Result<()> {
+async fn read_stream(r: &Inner, id: EndpointId, mut s: iroh::endpoint::RecvStream) -> Result<()> {
     let mut c = [0; 1];
     s.read_exact(&mut c).await?;
+    if c[0] == PHOTO {
+        let due = r.peers.lock().unwrap().get_mut(&id).is_some_and(|p| std::mem::take(&mut p.photo_due));
+        ensure!(due, "foto que ninguém pediu");
+        let data = s.read_to_end(MAX_PHOTO).await?.into();
+        r.events.send(Event::Photo { id, data }).ok();
+        return Ok(());
+    }
     let codec = if c[0] == 1 { Codec::Hevc } else { Codec::H264 };
     let stream = s.id().into();
     loop {
@@ -576,6 +705,52 @@ impl Room {
         }
         self.0.need_key.store(true, Relaxed);
         self.update(|s| s.share = share);
+    }
+    /// `None`: texto vazio ou mensagens rápidas demais.
+    pub fn say(&self, text: &str) -> Option<Line> {
+        let text = chat::clean(text).filter(|_| self.0.brake.lock().unwrap().pass())?;
+        let l = Line { id: rand::random(), from: self.0.ep.id(), author: self.0.profile(), at: chat::now(), text, past: false };
+        self.0.log.lock().unwrap().add(l.clone());
+        self.tell_social(|| Msg::Chat { id: l.id, text: l.text.clone() });
+        Some(l)
+    }
+    pub fn lines(&self) -> Vec<Line> {
+        self.0.log.lock().unwrap().lines()
+    }
+    pub fn me(&self) -> EndpointId {
+        self.0.ep.id()
+    }
+    /// Quem está numa versão sem chat.
+    pub fn without_chat(&self) -> Vec<String> {
+        self.0.peers.lock().unwrap().values().filter(|p| p.extra.social == 0).map(|p| p.profile.name.clone()).collect()
+    }
+    pub fn react(&self, kind: u8) {
+        self.tell_social(|| Msg::React(kind));
+    }
+    /// Muda como você aparece, com a sala aberta. `photo` vazia = sem foto.
+    pub fn set_card(&self, profile: Profile, status: String, photo: Bytes) -> Result<()> {
+        ensure!(photo.len() <= MAX_PHOTO, "foto grande demais");
+        let n = if photo.is_empty() { 0 } else { rand::random::<u64>().max(1) };
+        let card = Card { profile, status, photo: n }.clean();
+        // Mesma ordem de `attach`: quem entra agora recebe o cartão novo de um jeito ou de outro.
+        let peers = self.0.peers.lock().unwrap();
+        *self.0.photo.lock().unwrap() = photo;
+        *self.0.card.lock().unwrap() = card.clone();
+        for p in peers.values().filter(|p| p.extra.social > 0) {
+            p.ctl.send(Msg::Card(card.clone())).ok();
+        }
+        Ok(())
+    }
+    pub fn want_photo(&self, id: EndpointId) {
+        if let Some(p) = self.0.peers.lock().unwrap().get_mut(&id).filter(|p| p.extra.social > 0) {
+            p.photo_due = true;
+            p.ctl.send(Msg::WantPhoto).ok();
+        }
+    }
+    fn tell_social(&self, m: impl Fn() -> Msg) {
+        for p in self.0.peers.lock().unwrap().values().filter(|p| p.extra.social > 0) {
+            p.ctl.send(m()).ok();
+        }
     }
     pub fn watch(&self, id: EndpointId, on: bool) {
         self.tell(id, Msg::Watch(on));
