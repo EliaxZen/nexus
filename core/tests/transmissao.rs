@@ -50,7 +50,15 @@ fn until(what: &str, f: impl Fn() -> bool) {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+struct Program(std::path::PathBuf);
+impl Drop for Program {
+    fn drop(&mut self) {
+        std::fs::remove_file(&self.0).ok();
+    }
+}
 struct Case {
+    /// Precisa existir enquanto houver outra tentativa por fazer.
+    _program: Program,
     tv: Arc<Tv>,
     stop: Arc<AtomicBool>,
     notices: mpsc::Receiver<Notice>,
@@ -63,9 +71,8 @@ fn go(env: &str, tries: Vec<Attempt>) -> Case {
     std::fs::write(&p, format!("#!/bin/sh\n{env}\nexec '{}' \"$@\"\n", env!("CARGO_BIN_EXE_transmissor-de-teste"))).unwrap();
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
     let (tv, stop, (tx, notices)) = (Arc::new(Tv::default()), Arc::new(AtomicBool::new(false)), mpsc::channel());
-    let started = sender::start(p.clone(), tries, tv.clone(), true, stop.clone(), move |n| drop(tx.send(n)));
-    std::fs::remove_file(p).ok();
-    Case { tv, stop, notices, started }
+    let started = sender::start(p.clone(), tries, tv.clone(), true, stop.clone(), move |n| _ = tx.send(n));
+    Case { _program: Program(p), tv, stop, notices, started }
 }
 
 #[test]
