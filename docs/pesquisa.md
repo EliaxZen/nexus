@@ -51,12 +51,12 @@ Os sons tocam pelo mesmo misturador dos avisos, que já é a referência do canc
 
 | Opção | Custo | Exige | Windows / Android | Decisão |
 |---|---|---|---|---|
-| [`drive.appdata`](https://developers.google.com/workspace/drive/api/guides/appdata) no Drive da própria pessoa | Grátis dentro das cotas | Só a [verificação básica](https://developers.google.com/workspace/drive/api/guides/api-specific-auth): o escopo não é sensível | Sim / Sim | **Sim.** Sem servidor nem banco nosso |
+| [`drive.appdata`](https://developers.google.com/workspace/drive/api/guides/appdata) no Drive da própria pessoa | Grátis dentro das cotas | Só a [verificação básica](https://developers.google.com/workspace/drive/api/guides/api-specific-auth): o escopo não é sensível | Sim / Sim | **Sim.** Sem servidor nem banco nosso; os dados ficam com a pessoa. Passo a passo em [google.md](google.md) |
 | [Supabase](https://supabase.com/pricing) | Grátis: 50 mil usuários, 500 MB | Servidor de terceiros; **pausa após 1 semana sem uso** | Sim / Sim | Não |
 | [Firebase](https://firebase.google.com/pricing) | Plano Spark grátis, com limites | Projeto e regras de segurança nossos | Android sim; no Windows só pela API web | Não |
 
 - **Windows:** [navegador do sistema, PKCE e retorno em `127.0.0.1`](https://developers.google.com/identity/protocols/oauth2/native-app).
-- **Android:** o Credential Manager faz o login; para usar o Drive, o Google recomenda o [`AuthorizationClient`](https://developer.android.com/identity/authorization). Ele depende do Google Play Services, que não é aberto: o app precisa funcionar igual sem ele.
+- **Android:** o Credential Manager faz só o login; para usar o Drive, o Google recomenda o [`AuthorizationClient`](https://developer.android.com/identity/authorization). Os dois precisam da biblioteca `play-services-auth`, que sai sob a [licença do SDK do Android](https://developer.android.com/studio/terms.html) (conferida no arquivo do Maven) e não é livre: não combina com um app GPL. **Decisão:** o [`AccountManager`](https://developer.android.com/reference/android/accounts/AccountManager) do próprio sistema, sem biblioteca. O formato `oauth2:` que ele usa com contas Google não está na documentação atual, então falta provar num celular de verdade.
 - **Cobrança:** o Google anunciou [cobrança do Drive a partir de abril de 2027](https://developers.google.com/workspace/drive/api/guides/quotas) para projetos no "Scaled Tier" ligados a uma conta de faturamento. O projeto não deve entrar nele.
 
 ## Animações

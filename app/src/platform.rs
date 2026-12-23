@@ -22,9 +22,12 @@ pub use mobile::*;
 
 #[cfg(not(target_os = "android"))]
 mod desktop {
+    use anyhow::{Context, Result};
+    use nexus_core::sync;
     use std::io::{BufRead, BufReader, Write};
     use std::net::{TcpListener, TcpStream};
     use std::path::Path;
+    use std::sync::atomic::AtomicBool;
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -111,6 +114,74 @@ mod desktop {
         #[cfg(not(windows))]
         std::process::Command::new("xdg-open").arg(url).spawn().ok();
     }
+    /// O login pede um cofre do sistema para guardar o acesso.
+    pub fn account_ready() -> bool {
+        cfg!(windows) && sync::client().is_some()
+    }
+    /// Abre o navegador e espera a pessoa. Devolve o acesso.
+    pub fn sign_in(dir: &Path, stop: &AtomicBool) -> Result<String> {
+        let (c, e) = (sync::client().context("Esta versão não tem login.")?, sync::Ends::default());
+        let (login, url) = sync::Login::begin(&e, c)?;
+        open_url(&url);
+        let t = login.finish(&e, c, stop)?;
+        vault::put(dir, &t.refresh)?;
+        Ok(t.access)
+    }
+    pub fn account_access(dir: &Path, _email: &str) -> Result<String> {
+        let c = sync::client().context("Esta versão não tem login.")?;
+        sync::renew(&sync::Ends::default(), c, &vault::get(dir).ok_or(sync::SignedOut)?)
+    }
+    pub fn forget_account(dir: &Path) {
+        vault::del(dir);
+    }
+    /// Gerenciador de Credenciais do Windows, cifrado com a conta do usuário. Um registro por pasta de dados.
+    #[cfg(windows)]
+    mod vault {
+        use std::path::Path;
+        use windows::Win32::Security::Credentials::{CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW, CredWriteW};
+        use windows::core::{HSTRING, PWSTR};
+
+        fn name(dir: &Path) -> HSTRING {
+            HSTRING::from(format!("NEXUS/Google/{}", dir.display()))
+        }
+        pub fn put(dir: &Path, s: &str) -> anyhow::Result<()> {
+            let (n, b) = (name(dir), s.as_bytes());
+            let c = CREDENTIALW {
+                Type: CRED_TYPE_GENERIC,
+                TargetName: PWSTR(n.as_ptr() as *mut _),
+                CredentialBlobSize: b.len() as u32,
+                CredentialBlob: b.as_ptr() as *mut _,
+                Persist: CRED_PERSIST_LOCAL_MACHINE,
+                ..Default::default()
+            };
+            unsafe { CredWriteW(&c, 0) }.map_err(|e| anyhow::anyhow!("O Windows não guardou o acesso: {}", e.code()))
+        }
+        pub fn get(dir: &Path) -> Option<String> {
+            let mut p = std::ptr::null_mut();
+            unsafe {
+                CredReadW(&name(dir), CRED_TYPE_GENERIC, None, &mut p).ok()?;
+                let c = &*p;
+                let s = (!c.CredentialBlob.is_null()).then(|| String::from_utf8_lossy(std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize)).into_owned());
+                CredFree(p as *const _);
+                s
+            }
+        }
+        pub fn del(dir: &Path) {
+            unsafe { CredDeleteW(&name(dir), CRED_TYPE_GENERIC, None) }.ok();
+        }
+    }
+    /// shortcut: sem cofre no Linux, que ainda não é uma plataforma lançada; usar o Secret Service quando for.
+    #[cfg(not(windows))]
+    mod vault {
+        use std::path::Path;
+        pub fn put(_: &Path, _: &str) -> anyhow::Result<()> {
+            anyhow::bail!("Sem cofre do sistema para guardar o acesso.")
+        }
+        pub fn get(_: &Path) -> Option<String> {
+            None
+        }
+        pub fn del(_: &Path) {}
+    }
     /// Espera a pessoa escolher uma imagem. `None` = desistiu.
     #[cfg(windows)]
     pub fn pick_photo() -> Option<std::io::Result<Vec<u8>>> {
@@ -192,13 +263,16 @@ mod desktop {
 #[cfg(target_os = "android")]
 pub mod mobile {
     use super::{Action, MIC_READY};
+    use anyhow::{Result, bail, ensure};
     use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JShortArray, JString, JValue};
     use jni::sys::{jboolean, jint, jlong};
     use jni::{JNIEnv, JavaVM};
     use nexus_core::room::Room;
+    use nexus_core::sync;
     use nexus_core::video::Packet;
     use nexus_core::voice::system::Feed;
     use std::path::Path;
+    use std::sync::atomic::AtomicBool;
     use std::sync::{Mutex, OnceLock, mpsc};
 
     pub const MOBILE: bool = true;
@@ -273,6 +347,49 @@ pub mod mobile {
     }
     pub fn in_call(on: bool) -> bool {
         call(|e, a| e.call_method(a, "inCall", "(Z)Z", &[JValue::Bool(on as u8)])?.z()).unwrap_or(true)
+    }
+    static ON_ACCOUNT: Mutex<Option<mpsc::Sender<String>>> = Mutex::new(None);
+    pub fn account_ready() -> bool {
+        sync::client().is_some() && call(|e, a| e.call_method(a, "hasGoogle", "()Z", &[])?.z()).unwrap_or(false)
+    }
+    /// A pessoa escolhe uma conta do próprio Android e autoriza. O acesso fica com o sistema.
+    pub fn sign_in(_: &Path, stop: &AtomicBool) -> Result<String> {
+        let (tx, rx) = mpsc::channel();
+        *ON_ACCOUNT.lock().unwrap() = Some(tx);
+        call(|e, a| e.call_method(a, "chooseAccount", "()V", &[])?.v());
+        let who = loop {
+            match rx.recv_timeout(std::time::Duration::from_millis(200)) {
+                Ok(w) => break w,
+                Err(_) => ensure!(!stop.load(std::sync::atomic::Ordering::Relaxed), "Login cancelado."),
+            }
+        };
+        ensure!(!who.is_empty(), "Login cancelado.");
+        token(&who, true)
+    }
+    pub fn account_access(_: &Path, email: &str) -> Result<String> {
+        token(email, false)
+    }
+    pub fn forget_account(_: &Path) {}
+    fn token(who: &str, ask: bool) -> Result<String> {
+        let t = call(|e, a| {
+            let (w, s) = (e.new_string(who)?, e.new_string(format!("oauth2:{}", sync::SCOPE))?);
+            let r = e.call_method(a, "googleToken", "(Ljava/lang/String;Ljava/lang/String;Z)Ljava/lang/String;", &[JValue::Object(&w), JValue::Object(&s), JValue::Bool(ask.into())])?.l()?;
+            Ok::<String, jni::errors::Error>(e.get_string(&JString::from(r))?.into())
+        });
+        match t.as_deref() {
+            Some("") if ask => bail!("O login não foi autorizado."),
+            Some("") => bail!(sync::SignedOut),
+            None | Some("?") => bail!("Não consegui falar com o Google. Confira a internet."),
+            Some(t) => Ok(t.to_owned()),
+        }
+    }
+    /// Vazio = desistiu.
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_dev_eliaxzen_nexus_Native_account(mut e: JNIEnv, _: JClass, name: JString) {
+        let n: String = e.get_string(&name).map(Into::into).unwrap_or_default();
+        if let Some(tx) = ON_ACCOUNT.lock().unwrap().take() {
+            tx.send(n).ok();
+        }
     }
     /// A imagem chega depois, por [`Action::Photo`].
     pub fn pick_photo() -> Option<std::io::Result<Vec<u8>>> {

@@ -48,6 +48,8 @@ Pode ser engano, mas confira antes: cada versão traz o `SHA256SUMS.txt` e um at
 
 O link é a chave da sala: quem tem o link entra. O código fica depois do `#`, parte que o navegador não envia a servidor nenhum. Numa conexão direta, os participantes conseguem ver o endereço IP uns dos outros. Nome, cor, status e foto vão só para quem está na sala com você. A foto é redesenhada em 256×256 antes de sair do aparelho, então local, data e modelo da câmera não vão junto. Quem recebeu pode guardar uma cópia. Salas recentes, preferências e o volume que você deu a cada pessoa ficam só no aparelho; dá para desligar as salas recentes em Configurações > Privacidade. As mensagens do chat ficam só na memória de quem está na sala; quem entra depois com o link recebe até 200 das anteriores. Os atalhos do Windows só consultam as teclas que você escolheu, e só durante a chamada.
 
+O texto completo está em [privacidade](https://eliaxzen.github.io/nexus/privacidade.html).
+
 O app guarda um registro técnico no próprio aparelho para ajudar a corrigir falhas. Ele não contém mensagens, nomes, convites nem endereços, e **nada é enviado sozinho**: se o app cair, ele mostra o relatório inteiro e você decide se copia, compartilha ou publica no GitHub. Dá para ver e apagar em Configurações > Diagnóstico. Detalhes em [docs/diagnostico.md](docs/diagnostico.md).
 
 ## Quer mexer no código?

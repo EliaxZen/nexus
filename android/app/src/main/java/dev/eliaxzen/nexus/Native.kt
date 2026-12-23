@@ -13,6 +13,8 @@ object Native {
     @JvmStatic external fun viewers(): Int
     /** 1 microfone, 2 som, 3 sair, 4 e 5 ligação telefônica começou e terminou. */
     @JvmStatic external fun action(what: Int)
+    /** Conta escolhida; vazio se desistiu. */
+    @JvmStatic external fun account(name: String)
     /** Foto escolhida, em JPEG; vazia se não abriu. */
     @JvmStatic external fun photo(data: ByteArray)
     @JvmStatic external fun innerSound(stereo: ShortArray, count: Int)

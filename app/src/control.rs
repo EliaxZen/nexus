@@ -48,7 +48,7 @@ struct Call {
 pub struct Shared {
     pub ui: Weak<MainWindow>,
     rt: tokio::runtime::Runtime,
-    dir: PathBuf,
+    pub dir: PathBuf,
     pub store: Mutex<Store>,
     node: tokio::sync::OnceCell<Node>,
     call: Mutex<Call>,
@@ -68,6 +68,9 @@ pub struct Shared {
     photos: Mutex<HashMap<EndpointId, i32>>,
     /// A imagem que está sendo recortada.
     picked: Mutex<Option<photo::RgbImage>>,
+    /// Uma conversa com a conta por vez.
+    pub syncing: Mutex<()>,
+    pub sign_in_stop: std::sync::atomic::AtomicBool,
     pub routes: Mutex<Vec<i32>>,
     /// Ligação telefônica em curso: (microfone, som) como estavam antes dela.
     phone: Mutex<Option<(bool, bool)>>,
@@ -84,7 +87,7 @@ pub struct Control {
     _timers: Rc<Vec<Timer>>,
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 fn initials(n: &str) -> SharedString {
@@ -128,6 +131,8 @@ impl Control {
             floats: Default::default(),
             photos: Default::default(),
             picked: Default::default(),
+            syncing: Default::default(),
+            sign_in_stop: Default::default(),
             routes: Default::default(),
             phone: Default::default(),
             sources: Default::default(),
@@ -151,6 +156,7 @@ impl Control {
         s.show_sound(&ui.global::<Sound>());
         s.bind(ui);
         s.bind_sound(ui);
+        s.bind_account(ui);
         s.bind_report(ui, fall);
         s.listen_platform();
         if let Some(l) = link {
@@ -241,8 +247,6 @@ impl Shared {
         let d = &st.data;
         a.set_mobile(platform::MOBILE);
         a.set_version(nexus_core::VERSION.into());
-        ui.global::<Theme>().set_light(d.light);
-        ui.global::<Theme>().set_still(d.still);
         a.set_people(list(vec![]));
         a.set_chat(list(vec![]));
         a.set_floaters(list(vec![]));
@@ -250,6 +254,20 @@ impl Shared {
         ui.global::<Photos>().set_small(list(vec![Image::default()]));
         let mine = st.photo();
         show_photo(&ui.global::<Photos>(), 1, photo::round(&mine)).then(|| a.set_my_photo(1));
+        if d.profile.is_some() {
+            a.set_page(Page::Home);
+        }
+        a.set_can_share_audio(platform::inner_sound());
+        drop(st);
+        self.show_prefs(ui);
+    }
+    /// O que também pode vir da conta, com o app já aberto.
+    pub fn show_prefs(&self, ui: &MainWindow) {
+        let a = ui.global::<App>();
+        let st = self.store.lock().unwrap();
+        let d = &st.data;
+        ui.global::<Theme>().set_light(d.light);
+        ui.global::<Theme>().set_still(d.still);
         a.set_my_status(d.status.as_str().into());
         a.set_chat_alerts(d.chat_alerts);
         a.set_keep_recent(d.keep_recent);
@@ -257,7 +275,6 @@ impl Shared {
             a.set_my_name(p.name.as_str().into());
             a.set_my_initials(initials(&p.name));
             a.set_my_tone(p.color as i32);
-            a.set_page(Page::Home);
         }
         a.set_recent(list(d.recent.iter().map(|r| RecentRoom { name: r.name.as_str().into(), when: ago(r.when).into() }).collect()));
         let q = &d.quality;
@@ -268,7 +285,6 @@ impl Shared {
         a.set_share_audio(q.audio);
         a.set_own_audio(q.own_audio);
         a.set_rich_audio(q.rich_audio);
-        a.set_can_share_audio(platform::inner_sound());
     }
     fn bind(self: &Arc<Self>, ui: &MainWindow) {
         let a = ui.global::<App>();
@@ -329,6 +345,11 @@ impl Shared {
                 a.set_recent(list(vec![]));
             }
             st.save();
+            // Sem salas aqui, também não ficam na conta.
+            if !st.data.keep_recent && st.data.account.rooms {
+                let s = s.clone();
+                std::thread::spawn(move || s.sync_rooms(false));
+            }
         });
         on!(on_set_theme, |s, a, light| {
             s.ui.unwrap().global::<Theme>().set_light(light);
@@ -727,7 +748,7 @@ impl Shared {
     }
 
     /// Conta aos outros como eu apareço agora.
-    fn publish(self: &Arc<Self>) {
+    pub fn publish(self: &Arc<Self>) {
         let Some(r) = self.room() else { return };
         let st = self.store.lock().unwrap();
         let (status, photo) = (st.data.status.clone(), st.photo());
@@ -1293,7 +1314,7 @@ impl Shared {
 }
 
 /// Põe a foto na posição `at`. Falso = não há foto que preste.
-fn show_photo(g: &Photos, at: i32, p: Option<[photo::Pixels; 2]>) -> bool {
+pub fn show_photo(g: &Photos, at: i32, p: Option<[photo::Pixels; 2]>) -> bool {
     let Some(p) = p else { return false };
     let at = at as usize - 1;
     for ((n, px), model) in p.iter().zip([g.get_list(), g.get_small()]) {
@@ -1334,7 +1355,7 @@ fn same_line(a: &ChatLine, b: &ChatLine) -> bool {
     (&a.name, &a.time, &a.text, a.head, a.past, a.me, a.photo) == (&b.name, &b.time, &b.text, b.head, b.past, b.me, b.photo)
 }
 /// Hora do dia; de outro dia, com a data.
-fn clock(at: u64) -> String {
+pub fn clock(at: u64) -> String {
     use jiff::{Timestamp, tz::TimeZone};
     // Sem saber o fuso, melhor nenhuma hora do que a errada.
     let (Ok(t), Ok(tz)) = (Timestamp::from_second(at as i64), TimeZone::try_system()) else { return String::new() };

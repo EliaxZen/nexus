@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- Só para saber se o aparelho tem contas Google. -->
+    <queries><package android:name="com.google.android.gms" /></queries>
+
     <!-- allowBackup desligado: a identidade do aparelho não pode ser copiada para outro. -->
     <application
         android:allowBackup="false"
