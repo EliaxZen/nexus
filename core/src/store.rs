@@ -25,6 +25,8 @@ pub struct Sound {
     pub listen: Listen,
     pub chimes: bool,
     pub chime_volume: f32,
+    pub reactions: bool,
+    pub reaction_volume: f32,
     pub theme: Theme,
     pub enter_muted: bool,
     /// Avisar quando falar com o microfone desligado.
@@ -36,7 +38,7 @@ pub struct Sound {
 }
 impl Default for Sound {
     fn default() -> Self {
-        Self { speak: Speak::default(), listen: Listen::default(), chimes: true, chime_volume: 0.7, theme: Theme::Soft, enter_muted: false, warn_muted: true, route: 0, keys: [0; 3] }
+        Self { speak: Speak::default(), listen: Listen::default(), chimes: true, chime_volume: 0.7, reactions: true, reaction_volume: 0.6, theme: Theme::Soft, enter_muted: false, warn_muted: true, route: 0, keys: [0; 3] }
     }
 }
 

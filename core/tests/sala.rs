@@ -149,8 +149,9 @@ async fn conversa_historico_reacao_cartao_e_foto() {
     // Enxurrada: quem manda já é freado.
     assert!((0..30).filter(|_| rb.say("x").is_some()).count() < 7);
 
-    rb.react(4);
+    assert!(rb.react(4));
     until(&mut ea, |e| matches!(e, Event::Reaction { kind: 4, .. })).await;
+    assert!((0..30).filter(|_| rb.react(1)).count() < 8);
     let photo = bytes::Bytes::from(vec![7u8; 60_000]);
     rb.set_card(who("Beatriz\n"), "no ônibus".into(), photo.clone()).unwrap();
     let Event::Card { card, id } = until(&mut ea, |e| matches!(e, Event::Card { .. })).await else { unreachable!() };

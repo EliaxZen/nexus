@@ -20,6 +20,7 @@ Depois de instalado, o app avisa quando sai versão nova e se atualiza ali mesmo
 | **Prioridade** | Automática, nitidez, fluidez ou taxa de bits manual, até 300 Mbps |
 | **Som** | Volume de cada pessoa, da tela e do microfone; tira o ruído e deixa só a voz; filtros, equalizador e avisos |
 | **Chat** | Texto, emojis e links entre quem está na sala. Nada fica guardado: some quando ela esvazia. Quem entra depois recebe as últimas 200 mensagens |
+| **Reações** | Oito, com nome e som, por cima da tela transmitida. O som tem volume próprio e dá para desligar |
 | **No celular** | Falar, assistir e transmitir a tela com o som dos apps (Android 10 ou mais novo) |
 
 ### Por que é grátis
@@ -61,4 +62,4 @@ Veja o [CONTRIBUTING.md](CONTRIBUTING.md). As escolhas de áudio, com medições
 
 ## Licença
 
-[GPL-3.0-or-later](LICENSE). Interface feita com [Slint](https://slint.dev), vídeo com [FFmpeg](https://ffmpeg.org) e x264, fonte [Geist](app/ui/fonts/Geist-LICENSE.txt) (OFL).
+[GPL-3.0-or-later](LICENSE). Interface feita com [Slint](https://slint.dev), vídeo com [FFmpeg](https://ffmpeg.org) e x264, fonte [Geist](app/ui/fonts/Geist-LICENSE.txt) (OFL), reações do [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), da Microsoft ([MIT](app/ui/icons/reactions/LICENSE.txt)).

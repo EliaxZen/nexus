@@ -18,6 +18,14 @@ export struct Person {
     // Acabou de sair: a linha some com animação.
     leaving: bool,
 }
+// Uma reação subindo pela tela.
+export struct Floater {
+    id: int,
+    kind: int,
+    name: string,
+    // Onde, de 0 (esquerda) a 1.
+    x: float,
+}
 export struct ChatLine {
     name: string,
     initials: string,
@@ -67,6 +75,11 @@ export global App {
     in property <string> watching;
     in property <string> watching-id;
     in property <string> metrics;
+
+    // Reações
+    in property <[Floater]> floaters;
+    in-out property <bool> reacting;
+    callback react(int);
 
     // Chat
     in property <[ChatLine]> chat;
@@ -157,6 +170,7 @@ export global Sound {
     in-out property <float> volume: 1;
     in-out property <float> mic: 1;
     in-out property <float> alerts: 0.7;
+    in-out property <float> cheers: 0.6;
     in-out property <bool> even: true;
     in-out property <int> duck;
 
@@ -177,6 +191,7 @@ export global Sound {
     in-out property <int> delay;
 
     in-out property <bool> chimes: true;
+    in-out property <bool> reactions: true;
     in-out property <int> theme;
     in-out property <bool> enter-muted;
     in-out property <bool> warn-muted: true;

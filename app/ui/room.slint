@@ -2,6 +2,7 @@ import { Theme, Icons } from "theme.slint";
 import { Button, Kind, Hint, Label, Title, Icon, IconButton, Avatar, Slider, Appear } from "widgets.slint";
 import { App, Page, Modal, Person, Sound } from "state.slint";
 import { ChatPanel, Badge } from "chat.slint";
+import { Floaters, ReactionPicker } from "reactions.slint";
 
 component Control inherits Rectangle {
     in property <image> icon;
@@ -176,6 +177,17 @@ export component RoomPage inherits Rectangle {
                             accessible-label: "Som da tela";
                             accessible-action-default => { root.show-volume = !root.show-volume; }
                         }
+                        // Em tela cheia não há a barra de baixo.
+                        if root.expanded: Rectangle {
+                            x: parent.width - self.width - 114px; y: 10px;
+                            width: 44px; height: 44px; border-radius: 8px;
+                            background: App.reacting ? Theme.primary : #101116cc;
+                            Icon { icon: Icons.heart; tint: App.reacting ? Theme.primary-text : #ffffff; }
+                            TouchArea { clicked => { App.reacting = !App.reacting; } mouse-cursor: pointer; }
+                            accessible-role: button;
+                            accessible-label: "Reagir";
+                            accessible-action-default => { App.reacting = !App.reacting; }
+                        }
                         if root.show-volume: Rectangle {
                             x: parent.width - self.width - 10px; y: 62px;
                             width: min(280px, parent.width - 20px); height: 80px; border-radius: 10px;
@@ -224,6 +236,10 @@ export component RoomPage inherits Rectangle {
                     }
                 }
                 if App.watching-id == "" && root.compact: People { }
+                Floaters { }
+                if App.reacting: Appear {
+                    ReactionPicker { compact: stage.width < 440px; x: (parent.width - self.width) / 2; y: parent.height - self.height - 12px; }
+                }
             }
             if !root.compact && !root.expanded: Rectangle {
                 width: App.chat-open ? 340px : root.show-people ? 290px : 0px;
@@ -244,7 +260,7 @@ export component RoomPage inherits Rectangle {
                 alignment: center;
                 padding: 14px;
                 spacing: root.compact ? 6px : 10px;
-                property <length> w: root.compact ? (root.width - 28px - 4 * 6px) / 5 : 88px;
+                property <length> w: root.compact ? (root.width - 28px - 4 * 6px) / 5 : min(88px, (root.width - 28px - 7 * 10px) / 8);
                 property <bool> push: Sound.entry == 2 && !App.muted;
                 mic := Control {
                     width: w;
@@ -258,7 +274,9 @@ export component RoomPage inherits Rectangle {
                 Control { width: w; icon: App.sharing ? Icons.stop : Icons.share; text: App.sharing ? "Parar tela" : root.compact ? "Tela" : "Compartilhar"; accent: !App.sharing; active: App.sharing; clicked => { if (App.sharing) { App.stop-share(); } else { App.open-share(); } } }
                 if !root.compact: Control { width: w; icon: Icons.users; text: "Pessoas"; active: root.show-people && !App.chat-open; clicked => { root.show-people = App.chat-open || !root.show-people; App.chat-open = false; } }
                 if !root.compact: Control { width: w; icon: Icons.chat; text: "Chat"; active: App.chat-open; count: App.unread; clicked => { App.chat-open = !App.chat-open; } }
-                Control { width: w; icon: Icons.sliders; text: "Ajustes"; clicked => { App.modal = Modal.sound; } }
+                Control { width: w; icon: Icons.heart; text: "Reagir"; active: App.reacting; clicked => { App.reacting = !App.reacting; } }
+                // No celular não cabe: os mesmos ajustes estão em Configurações, no topo.
+                if !root.compact: Control { width: w; icon: Icons.sliders; text: "Ajustes"; clicked => { App.modal = Modal.sound; } }
                 Control { width: w; icon: Icons.phone-off; text: "Sair"; danger: true; clicked => { App.modal = Modal.leave; } }
             }
         }

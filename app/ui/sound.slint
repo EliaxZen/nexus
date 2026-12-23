@@ -43,6 +43,7 @@ component Volumes inherits VerticalLayout {
         if !p.me && p.sharing: Slider { title: "Som da tela de " + p.name; icon: Icons.monitor; value: p.screen; changed(v) => { App.set-person(p.id, p.voice, v, p.silenced); } }
     }
     Slider { title: "Avisos"; icon: Icons.bell; maximum: 1; normal: 0.7; value: Sound.alerts; changed(v) => { Sound.alerts = v; Sound.changed(); } }
+    if Sound.reactions: Slider { title: "Reações"; icon: Icons.heart; maximum: 1; normal: 0.6; value: Sound.cheers; changed(v) => { Sound.cheers = v; Sound.changed(); } }
     Toggle { title: "Igualar as vozes"; hint: "Quem fala baixo sobe, quem fala alto desce."; checked <=> Sound.even; changed => { Sound.changed(); } }
     Choice { title: "Quando alguém fala, abaixar o som da tela"; options: ["Não", "Pouco", "Médio", "Muito"]; current <=> Sound.duck; chosen => { Sound.changed(); } }
 }
@@ -96,6 +97,7 @@ component Alerts inherits VerticalLayout {
     spacing: 16px;
     Toggle { title: "Avisos sonoros"; hint: "Quem entra, quem sai, microfone e transmissão."; checked <=> Sound.chimes; changed => { Sound.changed(); } }
     if Sound.chimes: Choice { title: "Som dos avisos"; options: ["Suave", "Sino", "Madeira", "Videogame"]; columns: root.compact ? 2 : 4; current <=> Sound.theme; chosen => { Sound.changed(); Sound.sample(); } }
+    Toggle { title: "Som das reações"; hint: "Cada reação tem o seu. Só você ouve a sua escolha."; checked <=> Sound.reactions; changed => { Sound.changed(); } }
     Toggle { title: "Entrar com o microfone desligado"; checked <=> Sound.enter-muted; changed => { Sound.changed(); } }
     Toggle { title: "Avisar se eu falar com o microfone desligado"; checked <=> Sound.warn-muted; changed => { Sound.changed(); } }
     if Sound.hotkeys: VerticalLayout {

@@ -187,6 +187,7 @@ struct Inner {
     closed: AtomicBool,
     log: Mutex<Log>,
     brake: Mutex<Brake>,
+    reacts: Mutex<Brake>,
     /// Posso ter perdido conversa: pergunto ao próximo que conectar.
     want_past: AtomicBool,
     asked: Mutex<Option<EndpointId>>,
@@ -277,6 +278,7 @@ impl Node {
             closed: AtomicBool::new(false),
             log: Default::default(),
             brake: Mutex::new(Brake::new(5, Duration::from_secs(1))),
+            reacts: Mutex::new(Brake::new(6, Duration::from_millis(300))),
             want_past: AtomicBool::new(true),
             asked: Default::default(),
         });
@@ -724,8 +726,13 @@ impl Room {
     pub fn without_chat(&self) -> Vec<String> {
         self.0.peers.lock().unwrap().values().filter(|p| p.extra.social == 0).map(|p| p.profile.name.clone()).collect()
     }
-    pub fn react(&self, kind: u8) {
-        self.tell_social(|| Msg::React(kind));
+    /// Falso = rápido demais; ninguém recebeu.
+    pub fn react(&self, kind: u8) -> bool {
+        let ok = self.0.reacts.lock().unwrap().pass();
+        if ok {
+            self.tell_social(|| Msg::React(kind));
+        }
+        ok
     }
     /// Muda como você aparece, com a sala aberta. `photo` vazia = sem foto.
     pub fn set_card(&self, profile: Profile, status: String, photo: Bytes) -> Result<()> {
