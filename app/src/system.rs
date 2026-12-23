@@ -25,7 +25,7 @@ fn os() -> String {
         let mut b = [0u16; 128];
         let mut n = size_of_val(&b) as u32;
         let ok = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key, &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr().cast()), Some(&mut n)) }.is_ok();
-        if ok { String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(0)]) } else { "?".into() }
+        if ok { String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(0)]) } else { String::new() }
     };
     let mut ubr = 0u32;
     let mut n = 4u32;

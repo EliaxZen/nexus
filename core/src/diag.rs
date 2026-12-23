@@ -45,7 +45,7 @@ pub fn start(dir: &Path) -> Option<Fall> {
         let what = p.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
         let at = p.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
         let t = std::thread::current();
-        fell(&format!("panic em {at} (thread {}): {what}\n{}", t.name().unwrap_or("?"), std::backtrace::Backtrace::force_capture()));
+        fell(&format!("panic em {at} (thread {}): {what}\n{}", t.name().unwrap_or("?"), native::stack()));
     }));
     native::watch();
     (!stage.is_empty() || !cause.is_empty()).then_some(Fall { stage, cause })
@@ -56,6 +56,7 @@ pub fn stop() {
     if let Some(d) = DIAG.get() {
         *d.now.lock().unwrap() = None;
         fs::remove_file(d.dir.join("andamento")).ok();
+        fs::remove_file(d.dir.join("queda.txt")).ok();
     }
 }
 
@@ -250,6 +251,9 @@ fn is_secret(p: &str) -> bool {
 #[cfg(not(windows))]
 mod native {
     use crash_handler::{CrashContext, CrashEventResult, CrashHandler, make_crash_event};
+    pub fn stack() -> String {
+        std::backtrace::Backtrace::force_capture().to_string()
+    }
     pub fn watch() {
         let f = |c: &CrashContext| {
             #[cfg(target_arch = "x86_64")]
@@ -278,9 +282,10 @@ mod native {
 /// O pacote `crash-handler` não liga no mingw (falta `_invoke_watson`); o filtro do próprio Windows basta.
 #[cfg(windows)]
 mod native {
-    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-    use windows::Win32::Foundation::HMODULE;
-    use windows::Win32::System::Diagnostics::Debug::{EXCEPTION_POINTERS, RtlCaptureStackBackTrace, SetUnhandledExceptionFilter};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+    use windows::Win32::Foundation::{EXCEPTION_ACCESS_VIOLATION, EXCEPTION_ILLEGAL_INSTRUCTION, EXCEPTION_INT_DIVIDE_BY_ZERO, EXCEPTION_PRIV_INSTRUCTION, HMODULE};
+    use windows::Win32::System::Diagnostics::Debug::{AddVectoredExceptionHandler, EXCEPTION_POINTERS, RtlCaptureStackBackTrace, SetUnhandledExceptionFilter};
+    use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::System::LibraryLoader::*;
     use windows::core::PCWSTR;
 
@@ -296,20 +301,36 @@ mod native {
         let name = String::from_utf16_lossy(&b[..n as usize]);
         format!("{} + {:#x}", name.rsplit('\\').next().unwrap_or(""), at.wrapping_sub(m.0 as usize))
     }
-    fn stack() -> String {
+    /// O executável vai sem símbolos; módulo e posição bastam para achar a linha depois.
+    pub fn stack() -> String {
         let mut f = [std::ptr::null_mut(); 40];
         let n = unsafe { RtlCaptureStackBackTrace(0, &mut f, None) };
         f[..n as usize].iter().map(|p| format!("\n  {}", place(*p as usize))).collect()
     }
-    unsafe extern "system" fn filter(p: *const EXCEPTION_POINTERS) -> i32 {
+    unsafe fn note(p: *const EXCEPTION_POINTERS) {
         static ONCE: AtomicBool = AtomicBool::new(false);
         if !ONCE.swap(true, Relaxed)
             && let Some(r) = unsafe { p.as_ref().and_then(|p| p.ExceptionRecord.as_ref()) }
         {
             super::fell(&format!("falha nativa: {:#x} em {}{}", r.ExceptionCode.0, place(r.ExceptionAddress as usize), stack()));
         }
+    }
+    unsafe extern "system" fn filter(p: *const EXCEPTION_POINTERS) -> i32 {
+        unsafe { note(p) };
         0 // EXCEPTION_CONTINUE_SEARCH: o Visualizador de Eventos também registra
     }
+    /// Na thread principal, o mingw encerra o processo antes de o filtro acima ser chamado. Este vê a falha
+    /// primeiro, mas também as que alguém trata; se o app seguir e fechar direito, a anotação é apagada.
+    unsafe extern "system" fn early(p: *mut EXCEPTION_POINTERS) -> i32 {
+        let fatal = [EXCEPTION_ACCESS_VIOLATION, EXCEPTION_ILLEGAL_INSTRUCTION, EXCEPTION_INT_DIVIDE_BY_ZERO, EXCEPTION_PRIV_INSTRUCTION];
+        unsafe {
+            if GetCurrentThreadId() == MAIN.load(Relaxed) && p.as_ref().and_then(|p| p.ExceptionRecord.as_ref()).is_some_and(|r| fatal.contains(&r.ExceptionCode)) {
+                note(p);
+            }
+        }
+        0
+    }
+    static MAIN: AtomicU32 = AtomicU32::new(0);
     /// `abort()` chamado dentro de C não passa pelo filtro acima.
     extern "C" fn aborted(_: i32) {
         super::fell(&format!("abort em código nativo{}", stack()));
@@ -319,13 +340,15 @@ mod native {
     }
     pub fn watch() {
         unsafe {
+            MAIN.store(GetCurrentThreadId(), Relaxed);
+            AddVectoredExceptionHandler(0, Some(early));
             SetUnhandledExceptionFilter(Some(filter));
             signal(22, aborted); // SIGABRT
         }
     }
 }
 
-/// Derruba o app de propósito, para testar o relatório. `NEXUS_QUEDA=panic|nativa|fora`.
+/// Derruba o app de propósito, para testar o relatório. `NEXUS_QUEDA=panic|nativa|thread|fora`.
 pub fn fall_on_purpose() {
     match std::env::var("NEXUS_QUEDA").as_deref() {
         Ok("panic") => panic!("queda de teste"),
@@ -333,6 +356,7 @@ pub fn fall_on_purpose() {
             let _s = risky("queda de teste");
             unsafe { std::ptr::dangling_mut::<u32>().wrapping_byte_add(64).write_volatile(1) }
         }
+        Ok("thread") => drop(std::thread::spawn(|| unsafe { std::ptr::dangling_mut::<u32>().wrapping_byte_add(64).write_volatile(1) }).join()),
         Ok("fora") => {
             std::mem::forget(risky("queda de teste"));
             std::process::exit(9)
