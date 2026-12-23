@@ -25,6 +25,8 @@ Visualizador de Eventos > Logs do Windows > Aplicativo > erro com origem **Appli
 
 Outro valor significa outra falha.
 
+Confirmado pelo dono do projeto em 23/12/2026, num Windows 11 com RTX 5070 (driver 32.0.16.2147): as quedas das duas versões têm estes deslocamentos, e com a correção NVENC e x264 transmitem em 1440p. O Media Foundation não abre nessa placa, e o FFmpeg oficial dá o mesmo erro; o app passa ao codificador seguinte.
+
 ## E o Defender?
 
 Esta falha explica o fechamento sem o Defender. O aviso dele pode ter vindo do arquivo, que é novo e sem assinatura, ou da própria queda. São coisas separadas: veja [defender.md](defender.md).
