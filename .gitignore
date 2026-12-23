@@ -9,3 +9,5 @@ dist/
 *.key
 *.jks
 *.keystore
+.impeccable/hook.cache.json
+.impeccable/config.local.json
