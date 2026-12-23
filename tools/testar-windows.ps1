@@ -18,7 +18,9 @@ function Run($name, $arguments, $seconds) {
 }
 
 Say "Windows: $((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
-Start-Process (Resolve-Path $Installer) '/S /UPDATE' -Wait
+# Só o instalador: `-Wait` esperaria também o app que ele abre no fim.
+$i = Start-Process (Resolve-Path $Installer) '/S /UPDATE' -PassThru
+if (-not $i.WaitForExit(60000)) { throw 'O instalador não terminou.' }
 Start-Sleep 3
 Get-Process nexus -ErrorAction SilentlyContinue | Stop-Process -Force
 Say "SHA-256 instalador: $((Get-FileHash $Installer).Hash)"
