@@ -45,7 +45,7 @@ export struct RecentRoom { name: string, when: string }
 export struct SourceItem { title: string, detail: string, window: bool }
 
 export enum Page { welcome, home, settings, room }
-export enum Modal { none, create, invite, share, update, leave, sound, person, fell, report, photo }
+export enum Modal { none, account, create, invite, share, update, leave, sound, person, fell, report, photo }
 
 export global App {
     in-out property <Page> page: Page.welcome;
@@ -77,6 +77,20 @@ export global App {
     in-out property <bool> chat-alerts: true;
     in-out property <bool> keep-recent: true;
     callback set-options();
+
+    // Conta Google, opcional
+    in property <bool> account-ready;
+    in property <bool> account-on;
+    in property <bool> account-busy;
+    in-out property <bool> account-rooms;
+    in property <string> account-email;
+    in property <string> account-status;
+    callback sign-in();
+    callback cancel-sign-in();
+    callback sign-out();
+    callback sync-now();
+    callback set-account-rooms(bool);
+    callback wipe-account();
     in property <[RecentRoom]> recent;
 
     // Sala

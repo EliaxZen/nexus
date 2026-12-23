@@ -1,5 +1,8 @@
 package dev.eliaxzen.nexus
 
+import android.accounts.Account
+import android.accounts.AccountManager
+import android.accounts.OperationCanceledException
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.RECORD_AUDIO
 import android.app.ActivityManager
@@ -22,6 +25,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /** A tela é toda desenhada pelo Rust. Aqui fica só o que o Android exige em Java/Kotlin. */
@@ -144,12 +148,43 @@ class MainActivity : NativeActivity() {
 
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
+        if (code == ASK_ACCOUNT) return Native.account(data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME).orEmpty())
         if (code == ASK_PHOTO) {
             data?.data?.takeIf { result == RESULT_OK }?.let { u -> Thread { Native.photo(runCatching { photo(u) }.getOrDefault(ByteArray(0))) }.start() }
             return
         }
         if (code != ASK_SCREEN) return
         if (result == RESULT_OK && data != null) CallService.share(this, result, data, share) else Native.shareStopped()
+    }
+
+    // Contas do próprio Android: a biblioteca de login do Google não é livre e não pode ir junto com um app GPL.
+
+    fun hasGoogle(): Boolean = runCatching { packageManager.getPackageInfo("com.google.android.gms", 0) }.isSuccess
+
+    fun chooseAccount() = runOnUiThread {
+        val i = AccountManager.newChooseAccountIntent(null, null, arrayOf(GOOGLE), null, null, null, null)
+        runCatching { startActivityForResult(i, ASK_ACCOUNT) }.onFailure { Native.account("") }
+    }
+
+    /** Espera o sistema: nunca chamar da thread da tela. "" = sem autorização, "?" = falhou, tentar depois. */
+    fun googleToken(name: String, type: String, ask: Boolean): String {
+        val am = AccountManager.get(this)
+        val who = Account(name, GOOGLE)
+        fun get(): String {
+            val f = if (ask) am.getAuthToken(who, type, null, this, null, null) else am.getAuthToken(who, type, null, false, null, null)
+            return f.getResult(if (ask) 300L else 30L, TimeUnit.SECONDS).getString(AccountManager.KEY_AUTHTOKEN).orEmpty()
+        }
+        return try {
+            // O sistema devolve o último acesso, talvez já vencido: descarta e pede outro.
+            val old = get()
+            if (old.isEmpty()) return ""
+            am.invalidateAuthToken(GOOGLE, old)
+            get()
+        } catch (_: OperationCanceledException) {
+            if (ask) "" else "?"
+        } catch (_: Exception) {
+            "?"
+        }
     }
 
     fun pickPhoto() = runOnUiThread {
@@ -195,5 +230,7 @@ class MainActivity : NativeActivity() {
         const val ASK_MIC = 1
         const val ASK_SCREEN = 2
         const val ASK_PHOTO = 3
+        const val ASK_ACCOUNT = 4
+        const val GOOGLE = "com.google"
     }
 }

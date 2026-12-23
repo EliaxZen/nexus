@@ -67,6 +67,7 @@ pub struct Data {
     pub chat_alerts: bool,
     /// Lembrar as salas. Cada uma guarda a chave de entrada.
     pub keep_recent: bool,
+    pub account: crate::sync::Account,
 }
 impl Default for Data {
     fn default() -> Self {
@@ -86,6 +87,7 @@ impl Default for Data {
             status: String::new(),
             chat_alerts: true,
             keep_recent: true,
+            account: Default::default(),
         }
     }
 }

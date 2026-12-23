@@ -178,6 +178,11 @@ pub fn erase() {
     *log = open(&d.dir);
 }
 
+/// Texto dentro de um endereço da web.
+pub fn enc(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
 /// Página do GitHub já preenchida; a pessoa revisa e decide se publica. Relatório longo é cortado
 /// porque o endereço tem limite.
 pub fn issue_link(report: &str) -> String {
@@ -192,7 +197,6 @@ pub fn issue_link(report: &str) -> String {
         body += report;
     }
     body += "\n```\n";
-    let enc = |s: &str| s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
     format!("https://github.com/EliaxZen/nexus/issues/new?title={}&body={}", enc("O NEXUS fechou sozinho"), enc(&body))
 }
 

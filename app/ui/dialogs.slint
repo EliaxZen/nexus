@@ -60,6 +60,18 @@ export component Dialogs inherits Rectangle {
         }
     }
 
+    if App.modal == Modal.account: Dialog {
+        title: "Apagar os dados da conta?";
+        subtitle: "Perfil, preferências e salas guardados no seu Google Drive são apagados, e a sincronização é desligada. Não dá para desfazer. Neste aparelho nada muda.";
+        close => { App.modal = Modal.none; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: "Cancelar"; clicked => { App.modal = Modal.none; } }
+            Button { text: "Apagar"; kind: Kind.danger; clicked => { App.wipe-account(); } }
+        }
+    }
+
     if App.modal == Modal.leave: Dialog {
         title: "Sair da sala?";
         subtitle: "Você sai da chamada" + (App.sharing ? " e a sua transmissão termina." : ".");

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacidade do NEXUS</title>
+<meta name="description" content="O que o NEXUS guarda, onde e como apagar.">
+<style>
+  :root{color-scheme:light dark;--bg:#f8f8fc;--text:#20212c;--muted:#606478;--p:#7662db}
+  @media(prefers-color-scheme:dark){:root{--bg:#101116;--text:#f4f4f8;--muted:#a2a4b5;--p:#a89bfa}}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 Geist,system-ui,sans-serif}
+  main{max-width:680px;margin:0 auto;padding:40px 20px 80px}
+  h1{font-size:30px;letter-spacing:-.03em;line-height:1.15} h2{font-size:20px;margin-top:36px}
+  a{color:var(--p)} .m{color:var(--muted)}
+</style>
+<main>
+<h1>Privacidade do NEXUS</h1>
+<p class="m">Vale a partir de 23 de dezembro de 2026.</p>
+<p>O NEXUS é um app gratuito e de código aberto para conversar por voz e compartilhar a tela. Não existe servidor do NEXUS, nem anúncios, nem estatísticas de uso. O projeto não recebe seus dados.</p>
+
+<h2>Numa sala</h2>
+<p>Voz, tela, mensagens, nome, cor, status e foto vão direto para quem está na sala com você, com criptografia de ponta a ponta. Quando a rede não deixa, passam ainda cifrados pelos retransmissores públicos do projeto <a href="https://iroh.computer">iroh</a>. Numa conexão direta, as pessoas da sala conseguem ver o endereço IP umas das outras. Quem recebe algo pode guardar uma cópia.</p>
+
+<h2>No seu aparelho</h2>
+<p>Ficam o perfil, as preferências, o volume que você deu a cada pessoa, a chave que identifica o aparelho, as salas recentes (dá para desligar) e um registro técnico para corrigir falhas. O registro nunca é enviado sozinho. As mensagens do chat não são gravadas.</p>
+
+<h2>Conta Google, se você quiser</h2>
+<p>O login é opcional e serve só para levar seu perfil e suas preferências para outros aparelhos seus.</p>
+<ul>
+<li><b>O que o app acessa:</b> uma pasta oculta, só do NEXUS, no seu próprio Google Drive (permissão <code>drive.appdata</code>), e o e-mail da conta, para mostrar na tela em qual você entrou. Seus outros arquivos ficam fora de alcance.</li>
+<li><b>O que guarda lá:</b> nome, cor, status, foto, tema, animações, avisos, preferências de som e qualidade da transmissão. As salas recentes só entram se você ligar uma opção separada, porque cada uma é uma chave de entrada.</li>
+<li><b>O que nunca vai:</b> a chave do aparelho, mensagens, voz, tela e o volume dado a cada pessoa.</li>
+<li><b>Com quem é dividido:</b> com ninguém. Os dados vão do seu aparelho para o seu Google Drive e voltam. O projeto não tem acesso a eles, não os vende e não os usa para anúncios nem para treinar modelos.</li>
+<li><b>Onde fica o acesso:</b> no Gerenciador de Credenciais do Windows, ou com o próprio Android. O e-mail fica nas preferências do app, no aparelho.</li>
+<li><b>Como apagar:</b> em Configurações, “Apagar da conta” remove tudo o que o app guardou no Drive. “Sair” desliga só aquele aparelho. Para tirar a permissão de vez, use <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</li>
+</ul>
+<p>O uso das informações recebidas das APIs do Google segue a <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Dados do Usuário dos Serviços de API do Google</a>, inclusive os requisitos de uso limitado.</p>
+
+<h2>Outros serviços</h2>
+<p>O app consulta o GitHub para saber se há versão nova. Um relatório de falha só vai para o GitHub se você publicar, e lá ele é público.</p>
+
+<h2>Dúvidas</h2>
+<p>Escreva em <a href="https://github.com/EliaxZen/nexus/issues">github.com/EliaxZen/nexus/issues</a>. Mudanças neste texto ficam registradas no histórico do repositório.</p>
+<p><a href="./">Voltar</a></p>
+</main>
+</html>

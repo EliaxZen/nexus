@@ -1,6 +1,6 @@
 import { Theme, Icons } from "theme.slint";
 import { Button, Kind, Hint, Label, Title, Field, Card, Toggle, Choice, Avatar } from "widgets.slint";
-import { App } from "state.slint";
+import { App, Modal } from "state.slint";
 import { Tones } from "home.slint";
 import { QualityOptions } from "dialogs.slint";
 import { SoundPanel } from "sound.slint";
@@ -96,6 +96,31 @@ export component SettingsPage inherits Flickable {
             title: "Privacidade";
             hint: "Numa conexão direta, quem está na sala consegue ver o seu endereço IP. Não existe servidor do NEXUS guardando conversas, fotos ou salas.";
             Toggle { title: "Lembrar as salas recentes"; hint: "Cada uma guarda, neste aparelho, a chave para entrar de novo. Ao desligar, as guardadas são apagadas."; checked <=> App.keep-recent; changed => { App.set-options(); } }
+        }
+
+        if App.account-ready: Section {
+            title: "Conta Google (opcional)";
+            hint: App.account-on ? App.account-email : "Leva seu perfil e suas preferências para os outros aparelhos. Ficam numa pasta do app no seu próprio Google Drive; o NEXUS não enxerga seus outros arquivos. Se a conta já tiver um perfil do NEXUS, ele substitui o deste aparelho.";
+            if !App.account-on: HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Button { text: App.account-busy ? "Esperando o Google…" : "Fazer login com o Google"; enabled: !App.account-busy; clicked => { App.sign-in(); } }
+                if App.account-busy: Button { text: "Cancelar"; kind: Kind.ghost; clicked => { App.cancel-sign-in(); } }
+            }
+            if App.account-on && App.keep-recent: Toggle {
+                title: "Guardar também as salas recentes";
+                hint: "Cada sala guardada é uma chave de entrada: quem abrir sua conta Google consegue entrar nelas. Ao desligar, elas saem da conta.";
+                checked <=> App.account-rooms;
+                changed(on) => { App.set-account-rooms(on); }
+            }
+            if App.account-on: HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                Button { text: "Sincronizar"; enabled: !App.account-busy; clicked => { App.sync-now(); } }
+                Button { text: "Sair"; enabled: !App.account-busy; clicked => { App.sign-out(); } }
+                Button { text: "Apagar da conta"; kind: Kind.ghost; enabled: !App.account-busy; clicked => { App.modal = Modal.account; } }
+            }
+            if App.account-status != "": Hint { text: App.account-status; }
         }
 
         Section {

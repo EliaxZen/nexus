@@ -9,6 +9,7 @@ pub mod room;
 pub mod sender;
 pub mod share;
 pub mod store;
+pub mod sync;
 pub mod update;
 pub mod video;
 pub mod voice;
