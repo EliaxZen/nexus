@@ -139,7 +139,7 @@ fn pump(mut enc: Encoder, t: &Attempt, o: &Orders, crash: bool) {
                     return;
                 }
                 sent += 1;
-                if crash && sent == 10 {
+                if crash && sent == 3 {
                     diag::segfault();
                 }
             }

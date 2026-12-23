@@ -94,7 +94,7 @@ fn codificador_ausente_passa_para_o_proximo_no_mesmo_processo() {
 
 #[test]
 fn queda_no_meio_troca_e_avisa_ou_desiste_sem_derrubar_ninguem() {
-    // Cai depois de dez quadros nas duas tentativas.
+    // Cai depois de três quadros nas duas tentativas.
     let c = go("export NEXUS_QUEDA=quadro:libx264", vec![attempt("libx264", 240), attempt("libx264", 200)]);
     c.started.unwrap();
     let wait = |n| assert_eq!(c.notices.recv_timeout(Duration::from_secs(10)), Ok(n));

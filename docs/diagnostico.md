@@ -46,4 +46,4 @@ A issue do GitHub ganhou porque não custa, não guarda token no app, não manda
 
 `NEXUS_QUEDA=panic`, `nativa`, `thread` ou `fora` derruba o app logo ao abrir. Na abertura seguinte ele oferece o relatório.
 
-`NEXUS_QUEDA=abrir:h264_nvenc` ou `quadro:libx264` derruba só o processo de transmissão, ao abrir aquele codificador ou depois de dez quadros.
+`NEXUS_QUEDA=abrir:h264_nvenc` ou `quadro:libx264` derruba só o processo de transmissão, ao abrir aquele codificador ou depois de três quadros.
