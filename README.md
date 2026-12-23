@@ -22,7 +22,7 @@ Depois de instalado, o app avisa quando sai versão nova e se atualiza ali mesmo
 
 ### Por que é grátis
 
-Não existe servidor do NEXUS. Os aparelhos se ligam direto uns aos outros, com criptografia de ponta a ponta. Quando a rede não deixa, os dados passam, ainda cifrados, pelos retransmissores públicos do projeto [iroh](https://iroh.computer), que têm limite de velocidade.
+Não existe servidor do NEXUS. Os aparelhos se ligam direto uns aos outros, com criptografia de ponta a ponta. Quando a rede não deixa, os dados passam, ainda cifrados, pelos retransmissores públicos do projeto [iroh](https://iroh.computer), que são bem mais lentos: a conversa segue normal, mas a tela fica simples. O app mostra no topo da sala se a conexão é direta.
 
 O preço disso é o upload: **quem transmite envia uma cópia para cada pessoa que assiste**. A 40 Mbps, três pessoas assistindo usam 120 Mbps. O app mostra a conta antes de começar. Por isso as salas funcionam melhor com até cinco pessoas.
 

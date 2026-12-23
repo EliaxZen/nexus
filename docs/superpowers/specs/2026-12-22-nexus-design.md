@@ -36,5 +36,5 @@ Contas, mensagens de texto, câmera, gravação, iPhone, Mac, transmissão a par
 ## Limites conhecidos
 
 - Quem transmite envia uma cópia por espectador. A sala é pensada para até cinco pessoas.
-- O retransmissor público limita a velocidade quando a conexão direta falha.
+- Sem conexão direta, o retransmissor público entregou cerca de 0,6 Mbps nas medições (`cargo run --release --example retransmissor`). A voz passa bem; a tela fica simples.
 - A cor é convertida no processador de quem assiste. Em 4K isso custa perto de 18 ms por quadro sem ajuda da placa de vídeo, então 4K acima de 60 FPS depende muito do aparelho que recebe.
