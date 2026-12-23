@@ -78,6 +78,7 @@ pub fn plan(src: &Source, area: Area, q: &Quality) -> Plan {
 fn open(src: &Source, area: Area, plan: &Plan) -> Result<(Encoder, &'static str)> {
     let mut last = anyhow!("nenhum codificador disponível");
     for (name, opts) in encoders(plan.codec) {
+        let _s = crate::diag::risky(&format!("transmitir: abrindo {name} em {}x{} a {} FPS", plan.width, plan.height, plan.fps));
         match Encoder::open(&filter(src, area, plan, name), name, opts, plan.bitrate, plan.fps) {
             Ok(e) => return Ok((e, name)),
             Err(e) => {
@@ -147,11 +148,16 @@ fn pump(room: &Room, mut enc: Encoder, plan: &Plan, adapt: bool, pace: bool, sto
     let mut rate = Rate::new(plan.bitrate);
     let mut last = Instant::now();
     let mut relayed = false;
+    // O primeiro quadro é onde um driver ruim costuma cair.
+    let (mut first, mut started) = (None, false);
     while !stop.load(Relaxed) {
         if room.viewers() == 0 {
             // Ninguém assistindo: não gasta placa de vídeo.
             std::thread::sleep(Duration::from_millis(30));
             continue;
+        }
+        if !started && first.is_none() {
+            first = Some(crate::diag::risky("transmitir: primeiro quadro"));
         }
         if adapt && !relayed && room.relayed() {
             relayed = true;
@@ -160,6 +166,8 @@ fn pump(room: &Room, mut enc: Encoder, plan: &Plan, adapt: bool, pace: bool, sto
         let want = room.needs_key();
         match enc.next(want && !asked) {
             Next::Packet(p) => {
+                started = true;
+                drop(first.take());
                 asked = want && !p.key;
                 room.send_video(p);
             }

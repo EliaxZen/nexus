@@ -2,6 +2,8 @@ package dev.eliaxzen.nexus
 
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.RECORD_AUDIO
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.NativeActivity
 import android.app.PendingIntent
 import android.content.ClipData
@@ -11,6 +13,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.graphics.Point
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -84,6 +87,26 @@ class MainActivity : NativeActivity() {
         if (code != ASK_MIC) return
         CallService.call(this)
         Native.micReady()
+    }
+
+    fun openUrl(url: String) = runOnUiThread { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+
+    fun device() = "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT}) · ${Build.SUPPORTED_ABIS.first()} · ${Build.HARDWARE}"
+
+    /** Por que o app fechou da última vez, se foi por queda. Cada queda só aparece uma vez. */
+    fun lastExit(): String {
+        if (Build.VERSION.SDK_INT < 30) return ""
+        val seen = getPreferences(MODE_PRIVATE)
+        val i = getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 1).firstOrNull() ?: return ""
+        if (i.timestamp <= seen.getLong("saida", 0)) return ""
+        seen.edit().putLong("saida", i.timestamp).apply()
+        val why = when (i.reason) {
+            ApplicationExitInfo.REASON_CRASH -> "erro no Kotlin"
+            ApplicationExitInfo.REASON_CRASH_NATIVE -> "falha nativa"
+            ApplicationExitInfo.REASON_ANR -> "parou de responder"
+            else -> return ""
+        }
+        return "$why (${i.status}) ${i.description.orEmpty()}"
     }
 
     fun routes(): IntArray = sound.list()

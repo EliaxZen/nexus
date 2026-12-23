@@ -3,38 +3,51 @@ mod control;
 mod keys;
 mod platform;
 mod sound;
+mod system;
 mod view;
 
 slint::include_modules!();
 
+const LOG: &str = "warn,nexus_core=info,nexus_app=info";
+
 #[cfg(not(target_os = "android"))]
 pub fn desktop() {
-    use tracing_subscriber::EnvFilter;
-    tracing_subscriber::fmt().with_env_filter(EnvFilter::try_from_env("NEXUS_LOG").unwrap_or_else(|_| EnvFilter::new("warn,nexus_core=info,nexus_app=info"))).with_writer(std::io::stderr).init();
-    let dir = std::env::var_os("NEXUS_DIR").map(Into::into).unwrap_or_else(|| dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("nexus"));
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::{EnvFilter, Layer};
+    let dir: std::path::PathBuf = std::env::var_os("NEXUS_DIR").map(Into::into).unwrap_or_else(|| dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("nexus"));
     let link = std::env::args().nth(1);
     // Já está aberto? Entrega o link para a outra janela e sai.
     let Some(links) = platform::single_instance(&dir, link.as_deref()) else { return };
-    run(dir, link, links);
+    // Só depois de saber que esta é a única janela: duas escreveriam no mesmo registro.
+    let fall = nexus_core::diag::start(&dir);
+    let show = EnvFilter::try_from_env("NEXUS_LOG").unwrap_or_else(|_| EnvFilter::new(LOG));
+    let file = tracing_subscriber::fmt::layer().with_ansi(false).with_writer(|| nexus_core::diag::Writer).with_filter(EnvFilter::new(LOG));
+    let screen = tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_filter(show);
+    tracing::subscriber::set_global_default(tracing_subscriber::registry().with(file).with(screen)).ok();
+    run(dir, link, links, fall);
 }
 
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
     use tracing_subscriber::layer::SubscriberExt;
-    if let Ok(l) = tracing_android::layer("nexus") {
-        let f = tracing_subscriber::EnvFilter::new("error,nexus_core=info,nexus_app=info");
-        tracing::subscriber::set_global_default(tracing_subscriber::registry().with(f).with(l)).ok();
-    }
     let dir = app.internal_data_path().expect("pasta do app");
+    let fall = nexus_core::diag::start(&dir);
+    let f = tracing_subscriber::EnvFilter::new(LOG);
+    let file = tracing_subscriber::fmt::layer().with_ansi(false).with_writer(|| nexus_core::diag::Writer);
+    tracing::subscriber::set_global_default(tracing_subscriber::registry().with(f).with(file).with(tracing_android::layer("nexus").ok())).ok();
     let links = platform::init(&app);
     slint::android::init(app).unwrap();
-    run(dir, None, links);
+    run(dir, None, links, fall);
 }
 
-fn run(dir: std::path::PathBuf, link: Option<String>, links: std::sync::mpsc::Receiver<String>) {
+fn run(dir: std::path::PathBuf, link: Option<String>, links: std::sync::mpsc::Receiver<String>, fall: Option<nexus_core::diag::Fall>) {
     use slint::ComponentHandle;
     nexus_core::video::quiet_logs();
+    let fall = platform::last_exit(fall);
+    // Perguntar da placa de vídeo pode demorar; a janela não espera.
+    std::thread::spawn(|| nexus_core::diag::set_system(system::describe()));
+    nexus_core::diag::fall_on_purpose();
     let ui = match MainWindow::new() {
         Ok(u) => u,
         Err(e) => {
@@ -42,7 +55,8 @@ fn run(dir: std::path::PathBuf, link: Option<String>, links: std::sync::mpsc::Re
             return;
         }
     };
-    let ctl = control::Control::new(&ui, dir, link, links);
+    let ctl = control::Control::new(&ui, dir, link, links, fall);
     ui.run().ok();
     ctl.shutdown();
+    nexus_core::diag::stop();
 }

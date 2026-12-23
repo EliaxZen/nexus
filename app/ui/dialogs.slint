@@ -134,6 +134,49 @@ export component Dialogs inherits Rectangle {
         }
     }
 
+    if App.modal == Modal.fell: Dialog {
+        title: "O NEXUS fechou sozinho";
+        subtitle: App.fell-at != "" ? "Parou nesta etapa: " + App.fell-at + "." : "Da última vez, algo derrubou o app.";
+        close => { App.modal = Modal.none; }
+        Hint { text: "Quer ajudar a corrigir? Veja o relatório antes: ele fica só com você até decidir enviar."; font-size: 14px; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: "Agora não"; clicked => { App.modal = Modal.none; } }
+            Button { text: "Ver relatório"; kind: Kind.primary; clicked => { App.modal = Modal.report; } }
+        }
+    }
+
+    if App.modal == Modal.report: Dialog {
+        title: "Relatório";
+        subtitle: "É só isto que vai se você enviar. No GitHub ele fica público, e precisa de uma conta lá.";
+        close => { App.modal = Modal.none; }
+        Rectangle {
+            height: 300px;
+            border-radius: 8px;
+            background: Theme.surface-2;
+            clip: true;
+            Flickable {
+                content-width: self.width;
+                content-height: t.preferred-height + 24px;
+                t := Text { x: 12px; y: 12px; width: parent.width - 24px; text: App.report; color: Theme.text; font-size: 11px; wrap: char-wrap; }
+            }
+        }
+        if root.compact: VerticalLayout {
+            spacing: 8px;
+            Button { text: "Copiar"; icon: Icons.copy; clicked => { App.copy-report(); } }
+            Button { text: App.mobile ? "Compartilhar" : "Salvar arquivo"; clicked => { App.export-report(); } }
+            Button { text: "Abrir no GitHub"; kind: Kind.primary; clicked => { App.send-report(); } }
+        }
+        if !root.compact: HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: "Copiar"; icon: Icons.copy; clicked => { App.copy-report(); } }
+            Button { text: App.mobile ? "Compartilhar" : "Salvar arquivo"; clicked => { App.export-report(); } }
+            Button { text: "Abrir no GitHub"; kind: Kind.primary; clicked => { App.send-report(); } }
+        }
+    }
+
     if App.modal == Modal.update: Dialog {
         title: "Tem uma versão nova do NEXUS";
         subtitle: "Versão " + App.update-version + ". Suas salas e preferências continuam aqui.";
