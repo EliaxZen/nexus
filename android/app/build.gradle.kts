@@ -16,7 +16,7 @@ android {
         targetSdk = 35
         versionName = versao.joinToString(".")
         versionCode = versao[0] * 1_000_000 + versao[1] * 1_000 + versao[2]
-        ndk { abiFilters += "arm64-v8a" }
+        ndk { abiFilters += (findProperty("abi") ?: "arm64-v8a").toString() } // -Pabi=x86_64: emulador
     }
     // Atualizar por cima exige a mesma chave em todo lançamento.
     val chave = System.getenv("NEXUS_KEYSTORE")

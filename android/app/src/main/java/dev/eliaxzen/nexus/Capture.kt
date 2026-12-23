@@ -146,6 +146,7 @@ class Capture(private val c: Context, private val projection: MediaProjection, s
             var suspended = false
             var lastOut = System.nanoTime()
             var lastAsk = 0L
+            var lastRate = 0L
             while (running) {
                 // Ninguém assistindo: não gasta bateria codificando.
                 val idle = Native.viewers() == 0
@@ -154,6 +155,11 @@ class Capture(private val c: Context, private val projection: MediaProjection, s
                     set(MediaCodec.PARAMETER_KEY_SUSPEND, if (idle) 1 else 0)
                 }
                 val now = System.nanoTime()
+                if (!idle && now - lastRate > 1_000_000_000) {
+                    val bits = Native.rate(lastRate == 0L)
+                    if (bits > 0) set(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bits)
+                    lastRate = now
+                }
                 if (!idle && Native.needsKey() && now - lastAsk > 300_000_000) {
                     lastAsk = now
                     set(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)

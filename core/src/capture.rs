@@ -144,11 +144,16 @@ fn pump(room: &Room, mut enc: Encoder, plan: &Plan, adapt: bool, pace: bool, sto
     let mut asked = false;
     let mut rate = Rate::new(plan.bitrate);
     let mut last = Instant::now();
+    let mut relayed = false;
     while !stop.load(Relaxed) {
         if room.viewers() == 0 {
             // Ninguém assistindo: não gasta placa de vídeo.
             std::thread::sleep(Duration::from_millis(30));
             continue;
+        }
+        if adapt && !relayed && room.relayed() {
+            relayed = true;
+            enc.set_bitrate(rate.start_low());
         }
         let want = room.needs_key();
         match enc.next(want && !asked) {
@@ -162,8 +167,8 @@ fn pump(room: &Room, mut enc: Encoder, plan: &Plan, adapt: bool, pace: bool, sto
         }
         if adapt && last.elapsed() >= Duration::from_secs(1) {
             last = Instant::now();
-            if let Some(b) = rate.tick(room.take_dropped()) {
-                tracing::info!("taxa de bits agora: {} Mbps", b / 1_000_000);
+            if let Some(b) = rate.tick(room.congestion()) {
+                tracing::info!("taxa de bits agora: {:.1} Mbps", b as f64 / 1e6);
                 enc.set_bitrate(b);
             }
         }
@@ -175,25 +180,40 @@ fn pump(room: &Room, mut enc: Encoder, plan: &Plan, adapt: bool, pace: bool, sto
     }
 }
 
-/// Ajuste automático: desce rápido quando a rede engasga e sobe devagar até o alvo.
-struct Rate {
+/// Ajuste automático: desce direto para o que a rede entrega e sobe devagar até o alvo.
+pub struct Rate {
     target: u64,
     now: u64,
+    /// Onde engasgou da última vez.
+    ceiling: u64,
     calm: u32,
 }
 impl Rate {
-    fn new(target: u64) -> Self {
-        Self { target, now: target, calm: 0 }
+    pub fn new(target: u64) -> Self {
+        Self { target, now: target, ceiling: u64::MAX, calm: 0 }
     }
-    fn tick(&mut self, dropped: u32) -> Option<u64> {
+    /// O retransmissor público entrega perto de 1 Mbps: começar alto só criaria fila.
+    pub fn start_low(&mut self) -> u64 {
+        self.now = self.target.min(800_000);
+        self.now
+    }
+    /// Uma vez por segundo, com o resultado de `Room::congestion`.
+    pub fn tick(&mut self, congestion: Option<u64>) -> Option<u64> {
         let old = self.now;
-        if dropped > 0 {
+        if let Some(arrived) = congestion {
             self.calm = 0;
-            self.now = (self.now * 7 / 10).max(1_500_000.min(self.target));
+            self.ceiling = old;
+            // Nunca corta mais que 3/4 de uma vez: num segundo ruim pode não ter chegado nada.
+            self.now = (arrived * 8 / 10).clamp(old / 4, old * 7 / 10).max(300_000.min(self.target));
         } else {
             self.calm += 1;
-            if self.calm >= 5 {
-                self.now = (self.now * 11 / 10).min(self.target);
+            // Perto de onde engasgou, espera meio minuto antes de tentar passar.
+            let near = old * 11 / 10 >= self.ceiling / 10 * 9;
+            if self.calm >= if near { 30 } else { 5 } {
+                if near {
+                    self.ceiling = u64::MAX;
+                }
+                self.now = (old * 11 / 10).min(self.target);
             }
         }
         (self.now != old).then_some(self.now)
@@ -302,14 +322,15 @@ mod tests {
     #[test]
     fn taxa_desce_com_perda_e_volta_ao_alvo() {
         let mut r = Rate::new(40_000_000);
-        assert_eq!(r.tick(3), Some(28_000_000));
-        for _ in 0..40 {
-            r.tick(0);
+        assert_eq!(r.tick(Some(39_000_000)), Some(28_000_000));
+        assert_eq!(r.tick(Some(10_000_000)), Some(8_000_000));
+        for _ in 0..90 {
+            r.tick(None);
         }
         assert_eq!(r.now, 40_000_000);
         for _ in 0..40 {
-            r.tick(9);
+            r.tick(Some(0));
         }
-        assert_eq!(r.now, 1_500_000);
+        assert_eq!(r.now, 300_000);
     }
 }

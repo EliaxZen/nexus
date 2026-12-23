@@ -603,6 +603,11 @@ impl Shared {
         let mb = p.bitrate.div_ceil(1_000_000);
         let n = self.call.lock().unwrap().members.len().max(1) as u64;
         a.set_share_plan(format!("{}×{} · {} FPS · {} Mbps · {}", p.width, p.height, p.fps, mb, if p.codec == Codec::Hevc { "HEVC" } else { "H.264" }).into());
+        // O retransmissor é muito lento para tela; melhor saber antes.
+        let slow: Vec<_> = self.room().map_or(vec![], |r| r.peers().into_iter().filter(|(id, _)| r.link(*id).is_some_and(|l| !l.1)).map(|(_, p)| p.name).collect());
+        if !slow.is_empty() {
+            return a.set_share_warning(format!("{} está sem conexão direta com você. Vai funcionar, mas com imagem bem mais simples: prefira 720p.", slow.join(", ")).into());
+        }
         a.set_share_warning(if n > 1 { format!("Com as {n} pessoas da sala assistindo, usa até {} Mbps do seu upload.", mb * n) } else { format!("Usa até {mb} Mbps do seu upload para cada pessoa assistindo.") }.into());
     }
 

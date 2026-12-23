@@ -106,6 +106,7 @@ pub mod mobile {
     static EARLY: Mutex<Option<String>> = Mutex::new(None);
     static ROOM: Mutex<Option<Room>> = Mutex::new(None);
     type OnShare = Box<dyn Fn(Option<(u32, u32, u32)>) + Send>;
+    static RATE: Mutex<Option<nexus_core::capture::Rate>> = Mutex::new(None);
     static ON_SHARE: Mutex<Option<OnShare>> = Mutex::new(None);
 
     pub fn init(app: &slint::android::AndroidApp) -> mpsc::Receiver<String> {
@@ -176,6 +177,7 @@ pub mod mobile {
     /// Pede autorização e começa a capturar; `on` recebe o tamanho real ao começar e `None` ao parar.
     pub fn start_share(room: Room, (w, h, fps): (u32, u32, u32), bitrate: u64, on: impl Fn(Option<(u32, u32, u32)>) + Send + 'static) {
         *ROOM.lock().unwrap() = Some(room);
+        *RATE.lock().unwrap() = Some(nexus_core::capture::Rate::new(bitrate));
         *ON_SHARE.lock().unwrap() = Some(Box::new(on));
         call(|e, a| {
             let v = [w, h, fps, bitrate as u32].map(|x| JValue::Int(x as i32));
@@ -218,6 +220,17 @@ pub mod mobile {
     #[unsafe(no_mangle)]
     extern "system" fn Java_dev_eliaxzen_nexus_Native_needsKey(_: JNIEnv, _: JClass) -> jboolean {
         ROOM.lock().unwrap().as_ref().is_some_and(|r| r.needs_key()) as jboolean
+    }
+    /// Taxa inicial (`first`) ou ajuste de cada segundo; 0 = fica como está.
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_dev_eliaxzen_nexus_Native_rate(_: JNIEnv, _: JClass, first: jboolean) -> jint {
+        let Some(room) = ROOM.lock().unwrap().clone() else { return 0 };
+        let mut rate = RATE.lock().unwrap();
+        let Some(rate) = rate.as_mut() else { return 0 };
+        if first != 0 {
+            return if room.relayed() { rate.start_low() as jint } else { 0 };
+        }
+        rate.tick(room.congestion()).unwrap_or(0) as jint
     }
     /// A pessoa respondeu ao pedido de microfone.
     #[unsafe(no_mangle)]

@@ -63,6 +63,8 @@ pub enum Msg {
     Watch(bool),
     /// Perdi a sequência do vídeo: mande um quadro completo.
     KeyFrame,
+    /// Chegou inteiro mais um quadro deste fluxo de vídeo.
+    Got(u64),
     Bye,
 }
 

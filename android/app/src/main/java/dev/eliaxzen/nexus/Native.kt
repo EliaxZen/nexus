@@ -11,4 +11,5 @@ object Native {
     @JvmStatic external fun encoded(data: ByteArray, key: Boolean, ptsUs: Long)
     @JvmStatic external fun needsKey(): Boolean
     @JvmStatic external fun viewers(): Int
+    @JvmStatic external fun rate(first: Boolean): Int
 }

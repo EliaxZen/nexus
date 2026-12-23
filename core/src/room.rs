@@ -8,11 +8,11 @@ use iroh::tls::CaTlsConfig;
 use rustls_pki_types::{CertificateDer, pem::PemObject};
 use iroh::endpoint::{Connection, QuicTransportConfig, VarInt, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
-use tokio::sync::mpsc;
+use std::time::{Duration, Instant};
+use tokio::sync::{Notify, mpsc};
 
 /// Malha direta: acima disso o upload de quem transmite não dá conta.
 pub const MAX_PEERS: usize = 9;
@@ -42,6 +42,39 @@ pub trait Sink: Send + Sync + 'static {
 struct Viewer {
     tx: mpsc::Sender<Packet>,
     wait_key: bool,
+    dropped: u32,
+    flow: Arc<Flow>,
+}
+
+/// O que já foi enviado a um espectador e ainda não chegou.
+/// Sem isto, uma rede lenta guarda segundos de vídeo na fila e atrasa a voz junto.
+#[derive(Default)]
+struct Flow {
+    /// Número do fluxo QUIC, para não contar confirmação de uma transmissão anterior.
+    stream: AtomicU64,
+    going: Mutex<VecDeque<(Instant, usize)>>,
+    arrived: AtomicU64,
+    moved: Notify,
+}
+/// Um quadro pode estar atrasado até a ida e volta normal da rede mais isto.
+const LATE: Duration = Duration::from_millis(150);
+
+impl Flow {
+    fn got(&self) {
+        if let Some((_, n)) = self.going.lock().unwrap().pop_front() {
+            self.arrived.fetch_add(n as u64, Relaxed);
+        }
+        self.moved.notify_one();
+    }
+    /// Espera até os quadros anteriores estarem chegando em dia.
+    async fn clear(&self, normal: Duration, gone: impl Fn() -> bool) {
+        while self.going.lock().unwrap().front().is_some_and(|(t, _)| t.elapsed() > normal + LATE) {
+            if gone() {
+                return;
+            }
+            tokio::time::timeout(LATE, self.moved.notified()).await.ok();
+        }
+    }
 }
 
 struct Peer {
@@ -61,7 +94,6 @@ struct Inner {
     events: mpsc::UnboundedSender<Event>,
     sink: Arc<dyn Sink>,
     need_key: AtomicBool,
-    dropped: AtomicU32,
     seq: [AtomicU32; 2],
     closed: AtomicBool,
 }
@@ -74,13 +106,20 @@ pub struct Node {
 
 impl Node {
     pub async fn start(key: SecretKey) -> Result<Self> {
+        Self::with(Self::public(), key).await
+    }
+    /// Só pelo retransmissor, como numa rede que bloqueia conexão direta. Usado para medir.
+    pub async fn relay_only(key: SecretKey) -> Result<Self> {
+        Self::with(Self::public().clear_ip_transports(), key).await
+    }
+    fn public() -> iroh::endpoint::Builder {
         // Redes de empresa: respeita o proxy e o certificado que o sistema mandar usar.
         let mut b = Endpoint::builder(presets::N0).proxy_from_env();
         if let Some(f) = std::env::var_os("SSL_CERT_FILE") {
             let certs = CertificateDer::pem_file_iter(f).map(|i| i.flatten().collect::<Vec<_>>()).unwrap_or_default();
             b = b.ca_tls_config(CaTlsConfig::embedded().with_extra_roots(certs));
         }
-        Self::with(b, key).await
+        b
     }
     /// Só rede local, sem serviços externos. Usado nos testes.
     pub async fn local(key: SecretKey) -> Result<Self> {
@@ -134,7 +173,6 @@ impl Node {
             events,
             sink,
             need_key: AtomicBool::new(true),
-            dropped: AtomicU32::new(0),
             seq: Default::default(),
             closed: AtomicBool::new(false),
         });
@@ -323,6 +361,11 @@ fn attach(r: &Arc<Inner>, conn: Connection, mut tx: iroh::endpoint::SendStream, 
                 Msg::State(state) => drop(r.events.send(Event::State { id, state })),
                 Msg::Peers(p) => meet(&r, p, false),
                 Msg::Watch(on) => watch_request(&r, id, &conn, on),
+                Msg::Got(stream) => {
+                    if let Some(v) = r.peers.lock().unwrap().get(&id).and_then(|p| p.viewer.as_ref()).filter(|v| v.flow.stream.load(Relaxed) == stream) {
+                        v.flow.got();
+                    }
+                }
                 Msg::KeyFrame => r.need_key.store(true, Relaxed),
                 Msg::Bye => {
                     bye = true;
@@ -356,6 +399,13 @@ fn attach(r: &Arc<Inner>, conn: Connection, mut tx: iroh::endpoint::SendStream, 
     });
 }
 
+/// (ida e volta, conexão direta?) do caminho em uso.
+fn path(conn: &Connection) -> Option<(Duration, bool)> {
+    let paths = conn.paths();
+    let p = paths.iter().find(|p| p.is_selected())?;
+    Some((p.rtt(), p.is_ip()))
+}
+
 fn watch_request(r: &Arc<Inner>, id: EndpointId, conn: &Connection, on: bool) {
     let mut peers = r.peers.lock().unwrap();
     let Some(p) = peers.get_mut(&id) else { return };
@@ -365,13 +415,21 @@ fn watch_request(r: &Arc<Inner>, id: EndpointId, conn: &Connection, on: bool) {
     };
     // Fila de ~1/4 de segundo: passou disso, pula até o próximo quadro completo.
     let (tx, mut rx) = mpsc::channel::<Packet>((share.fps as usize / 4).max(8));
-    p.viewer = Some(Viewer { tx, wait_key: true });
+    let flow = Arc::new(Flow::default());
+    p.viewer = Some(Viewer { tx, wait_key: true, dropped: 0, flow: flow.clone() });
     r.need_key.store(true, Relaxed);
     let conn = conn.clone();
     tokio::spawn(async move {
         let mut s = conn.open_uni().await?;
+        flow.stream.store(s.id().into(), Relaxed);
+        let mut normal = Duration::MAX;
         s.write_all(&[(share.codec == Codec::Hevc) as u8]).await?;
         while let Some(p) = rx.recv().await {
+            if let Some((rtt, _)) = path(&conn) {
+                normal = normal.min(rtt);
+            }
+            flow.clear(normal.min(Duration::from_secs(1)), || rx.is_closed()).await;
+            flow.going.lock().unwrap().push_back((Instant::now(), p.data.len()));
             let mut h = [0u8; 13];
             h[..4].copy_from_slice(&(p.data.len() as u32).to_le_bytes());
             h[4] = p.key as u8;
@@ -388,6 +446,7 @@ async fn read_video(r: &Inner, id: EndpointId, mut s: iroh::endpoint::RecvStream
     let mut c = [0; 1];
     s.read_exact(&mut c).await?;
     let codec = if c[0] == 1 { Codec::Hevc } else { Codec::H264 };
+    let stream = s.id().into();
     loop {
         let mut h = [0; 13];
         s.read_exact(&mut h).await?;
@@ -395,6 +454,9 @@ async fn read_video(r: &Inner, id: EndpointId, mut s: iroh::endpoint::RecvStream
         ensure!(len <= MAX_FRAME, "quadro grande demais");
         let mut data = BytesMut::zeroed(len);
         s.read_exact(&mut data).await?;
+        if let Some(p) = r.peers.lock().unwrap().get(&id) {
+            p.ctl.send(Msg::Got(stream)).ok();
+        }
         r.sink.video(id, codec, Packet { data: data.freeze(), key: h[4] == 1, pts_us: u64::from_le_bytes(h[5..].try_into()?) });
     }
 }
@@ -466,9 +528,19 @@ impl Room {
     pub fn needs_key(&self) -> bool {
         self.0.need_key.load(Relaxed)
     }
-    /// Quadros descartados por rede lenta desde a última consulta.
-    pub fn take_dropped(&self) -> u32 {
-        self.0.dropped.swap(0, Relaxed)
+    /// Para ajustar a qualidade, uma vez por segundo. `Some(bits)` = alguém não acompanhou,
+    /// e isto é quanto a rede dele entregou desde a última consulta.
+    pub fn congestion(&self) -> Option<u64> {
+        let mut peers = self.0.peers.lock().unwrap();
+        let slow = peers.values_mut().filter_map(|p| p.viewer.as_mut()).filter_map(|v| {
+            let got = v.flow.arrived.swap(0, Relaxed) * 8;
+            (std::mem::take(&mut v.dropped) > 0).then_some(got)
+        });
+        slow.min()
+    }
+    /// Alguém assiste pelo retransmissor, que é muito mais lento que a conexão direta?
+    pub fn relayed(&self) -> bool {
+        self.0.peers.lock().unwrap().values().filter(|p| p.viewer.is_some()).any(|p| path(&p.conn).is_some_and(|p| !p.1))
     }
     pub fn send_video(&self, p: Packet) {
         if p.key {
@@ -476,15 +548,22 @@ impl Room {
         }
         for peer in self.0.peers.lock().unwrap().values_mut() {
             let Some(v) = &mut peer.viewer else { continue };
-            if v.wait_key && !p.key {
-                self.0.need_key.store(true, Relaxed);
-                continue;
+            if v.wait_key {
+                // Ainda escoando o que ficou para trás: pedir quadro completo agora só pioraria.
+                if v.tx.capacity() < v.tx.max_capacity() {
+                    v.dropped += 1;
+                    continue;
+                }
+                if !p.key {
+                    self.0.need_key.store(true, Relaxed);
+                    continue;
+                }
             }
             match v.tx.try_send(p.clone()) {
                 Ok(()) => v.wait_key = false,
                 Err(mpsc::error::TrySendError::Full(_)) => {
                     v.wait_key = true;
-                    self.0.dropped.fetch_add(1, Relaxed);
+                    v.dropped += 1;
                 }
                 Err(_) => peer.viewer = None,
             }
@@ -494,9 +573,7 @@ impl Room {
     /// (latência em ms, conexão direta?) até a pessoa.
     pub fn link(&self, id: EndpointId) -> Option<(u32, bool)> {
         let conn = self.0.peers.lock().unwrap().get(&id)?.conn.clone();
-        let paths = conn.paths();
-        let p = paths.iter().find(|p| p.is_selected())?;
-        Some((p.rtt().as_millis() as u32, p.is_ip()))
+        path(&conn).map(|(rtt, direct)| (rtt.as_millis() as u32, direct))
     }
 
     pub fn leave(&self) {
