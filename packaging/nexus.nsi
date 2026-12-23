@@ -9,11 +9,15 @@ OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\NEXUS"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
+SetDateSave off
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "NEXUS"
 VIAddVersionKey "FileDescription" "Instalador do NEXUS"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "CompanyName" "EliaxZen"
+VIAddVersionKey "LegalCopyright" "Copyright (c) EliaxZen. GPL-3.0-or-later"
+VIAddVersionKey "Comments" "https://github.com/EliaxZen/nexus"
 !define UN "Software\Microsoft\Windows\CurrentVersion\Uninstall\NEXUS"
 !define MUI_ICON "nexus.ico"
 !define MUI_UNICON "nexus.ico"

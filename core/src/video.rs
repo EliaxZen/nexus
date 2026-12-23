@@ -59,7 +59,8 @@ pub enum Next {
     Idle,
     /// Quadro entregue ao codificador; o pacote sai na próxima chamada.
     Pending,
-    End,
+    /// Acabou ou falhou; o número é o do FFmpeg.
+    End(i32),
 }
 
 impl Encoder {
@@ -86,7 +87,7 @@ impl Encoder {
             }),
             0 => Next::Idle,
             2 => Next::Pending,
-            _ => Next::End,
+            e => Next::End(e),
         }
     }
 

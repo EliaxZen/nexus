@@ -10,7 +10,8 @@ Um app de conversa para PC e celular, leve e 100% gratuito, em que a tela pode s
 
 | Decisão | Motivo |
 |---|---|
-| Salas por link, sem contas nem servidores ao estilo Discord | Entrar tem que levar segundos, e conta exige um servidor que alguém paga |
+| Salas por link, sem conta obrigatória nem servidor nosso | Entrar tem que levar segundos, e servidor alguém paga |
+| Captura e codificação do Windows num processo separado | Um driver ruim derruba a transmissão, nunca a conversa |
 | Aparelhos ligados direto (iroh, QUIC) | Custo zero, menor atraso e criptografia de ponta a ponta |
 | Tudo nativo em Rust com Slint | Sem navegador embutido: menos memória e a mesma interface no Windows e no Android |
 | FFmpeg estático e mínimo | Um codificador por marca de placa de vídeo (NVENC, AMF, Media Foundation) sem instalar nada |
@@ -30,10 +31,26 @@ Um app de conversa para PC e celular, leve e 100% gratuito, em que a tela pode s
 8. Os dois apps se atualizam por dentro.
 9. Cada pessoa controla o próprio som e o volume de cada um que ouve, sem sair da sala. Detalhes em `docs/audio.md`.
 10. Uma queda deixa rastro no aparelho e a pessoa decide se envia. Detalhes em `docs/diagnostico.md`.
+11. Falha ao transmitir mostra o motivo e mantém a conversa. Se um codificador cai, o próximo assume.
+12. Dentro da chamada dá para voltar ao início e abrir configurações sem cortar voz nem tela.
+13. Chat e reações entre quem está na sala.
+14. Foto e perfil; login com Google **opcional**, só para guardar perfil e preferências.
+
+## Chat, reações e perfil: como vai funcionar
+
+O protocolo muda uma única vez, na etapa 4, já com foto, chat e reações.
+
+- **Compatibilidade:** continua `nexus/1`. O `Extra` no fim da primeira mensagem, que a 0.1 ignora, ganha um campo com o que cada lado entende. `Profile`, `State` e as mensagens atuais não mudam de formato; as novas entram no fim de `Msg` e só vão para quem declarou que as entende. Quem tem versão antiga segue com voz e tela, e o app avisa que aquela pessoa não vê o chat.
+- **O `Extra` precisa crescer sem quebrar a 0.2**, que lê só o primeiro byte: os campos novos vão depois dele, e a falta deles vale zero. Há teste para as três versões.
+- **Chat:** texto de até 2.000 caracteres, com limite de mensagens por pessoa. O texto vai para a tela como texto puro; link só abre com toque, se for `http` ou `https`.
+- **Histórico:** fica na memória de quem está na sala e some quando ela esvazia. Quem entra depois recebe as últimas 200 mensagens de uma pessoa presente. O app diz isso no chat. Essas mensagens antigas passam por quem as repassa, que poderia alterá-las; por isso aparecem marcadas como anteriores à entrada.
+- **Reações:** uma lista fixa de números, não texto livre; o som é escolha de quem ouve.
+- **Foto:** 256×256, recodificada no aparelho (o que elimina o EXIF), em fluxo próprio com limite de 64 KB, pedida só quando o resumo dela muda. Quem recebe decodifica com limite de tamanho.
+- **Google:** guarda perfil e preferências na pasta oculta do app no Drive da pessoa. A chave do aparelho nunca sobe; salas recentes, só com opção separada.
 
 ## Fora desta versão
 
-Contas, mensagens de texto, câmera, gravação, iPhone, Mac, transmissão a partir do Linux, qualidade diferente por espectador, AV1.
+Conta obrigatória, histórico de mensagens guardado, câmera, gravação, iPhone, Mac, transmissão a partir do Linux, qualidade diferente por espectador, AV1.
 
 ## Limites conhecidos
 

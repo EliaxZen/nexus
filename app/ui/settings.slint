@@ -81,6 +81,7 @@ export component SettingsPage inherits Flickable {
                 spacing: 8px;
                 alignment: start;
                 Button { text: "Ver registro"; clicked => { App.open-report(); } }
+                if !App.mobile: Button { text: "Testar transmissão"; clicked => { App.test-share(); } }
                 Button { text: "Apagar"; clicked => { App.erase-logs(); } }
             }
         }

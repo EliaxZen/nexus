@@ -6,6 +6,9 @@ V=$(tools/versao.sh)
 case ${1:?} in
 windows)
   export CARGO_TARGET_DIR=target/win; T=x86_64-pc-windows-gnu
+  # O mesmo código gera o mesmo arquivo, byte a byte: qualquer um pode conferir o que publicamos.
+  export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}
+  export RUSTFLAGS="--remap-path-prefix=$PWD=nexus --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo -C link-arg=-Wl,--no-insert-timestamp"
   cargo build --locked --release -p nexus-app --bin nexus --target $T
   makensis -V2 -DVERSION="$V" -DEXE="$PWD/target/win/$T/release/nexus.exe" -DOUT="$PWD/dist/NEXUS-Windows.exe" packaging/nexus.nsi ;;
 android)

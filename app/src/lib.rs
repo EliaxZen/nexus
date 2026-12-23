@@ -16,6 +16,14 @@ pub fn desktop() {
     use tracing_subscriber::{EnvFilter, Layer};
     let dir: std::path::PathBuf = std::env::var_os("NEXUS_DIR").map(Into::into).unwrap_or_else(|| dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("nexus"));
     let link = std::env::args().nth(1);
+    if link.as_deref() == Some(nexus_core::sender::ARG) {
+        return nexus_core::sender::child();
+    }
+    if link.as_deref() == Some("--testar-transmissao") {
+        let (text, ok) = std::env::current_exe().map_or_else(|e| (e.to_string(), false), |p| nexus_core::capture::check(&p));
+        println!("NEXUS {}\n{}\n{text}", nexus_core::VERSION, system::describe());
+        std::process::exit(!ok as i32);
+    }
     // Já está aberto? Entrega o link para a outra janela e sai.
     let Some(links) = platform::single_instance(&dir, link.as_deref()) else { return };
     // Só depois de saber que esta é a única janela: duas escreveriam no mesmo registro.

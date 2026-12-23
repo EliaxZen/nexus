@@ -2,11 +2,12 @@
 use crate::proto::ShareInfo;
 use crate::room::Room;
 use crate::share::{Mode, Plan, Quality, encoders};
-use crate::video::{Encoder, Next};
-use anyhow::{Result, anyhow, bail};
+use crate::sender::{self, Attempt, Notice, Out};
+use crate::video::{Codec, Packet};
+use anyhow::Result;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -75,118 +76,90 @@ pub fn plan(src: &Source, area: Area, q: &Quality) -> Plan {
     q.plan((src.width - l - r, src.height), src.hz)
 }
 
-fn open(src: &Source, area: Area, plan: &Plan) -> Result<(Encoder, &'static str)> {
-    let mut last = anyhow!("nenhum codificador disponível");
-    for (name, opts) in encoders(plan.codec) {
-        let _s = crate::diag::risky(&format!("transmitir: abrindo {name} em {}x{} a {} FPS", plan.width, plan.height, plan.fps));
-        match Encoder::open(&filter(src, area, plan, name), name, opts, plan.bitrate, plan.fps) {
-            Ok(e) => return Ok((e, name)),
-            Err(e) => {
-                tracing::info!("{name} indisponível: {e:#}");
-                last = e;
-            }
+/// Todos os jeitos de transmitir isto, do melhor ao mais compatível.
+pub fn attempts(src: &Source, area: Area, plan: &Plan) -> Vec<Attempt> {
+    let mut plans = vec![*plan];
+    if plan.codec == Codec::Hevc {
+        // Placa sem HEVC: volta ao H.264, que qualquer uma tem.
+        let mut p = Plan { codec: Codec::H264, ..*plan };
+        if p.width > 4096 || p.height > 4096 {
+            (p.width, p.height) = crate::share::Resolution::P1440.fit((p.width, p.height));
         }
+        plans.push(p);
     }
-    Err(last)
+    let one = |p: Plan| {
+        encoders(p.codec).iter().map(move |(name, opts)| Attempt {
+            filter: filter(src, area, &p, name),
+            encoder: name.to_string(),
+            opts: opts.to_string(),
+            codec: p.codec,
+            bitrate: p.bitrate,
+            fps: p.fps,
+            pace: src.target == Target::Test,
+        })
+    };
+    let mut v: Vec<Attempt> = plans.into_iter().flat_map(one).collect();
+    // Fora do Windows os dois formatos caem no mesmo codificador.
+    v.dedup_by(|a, b| a.encoder == b.encoder);
+    v
+}
+
+impl Out for Room {
+    fn viewers(&self) -> usize {
+        self.viewers()
+    }
+    fn needs_key(&self) -> bool {
+        self.needs_key()
+    }
+    fn relayed(&self) -> bool {
+        self.relayed()
+    }
+    fn congestion(&self) -> Option<u64> {
+        self.congestion()
+    }
+    fn send(&self, p: Packet) {
+        self.send_video(p);
+    }
+    fn set_share(&self, i: Option<ShareInfo>) {
+        self.set_share(i);
+    }
+}
+
+/// Experimenta todos os codificadores com o monitor principal, sem precisar de ninguém na sala.
+/// Devolve o relatório e se ao menos um funciona.
+pub fn check(program: &Path) -> (String, bool) {
+    let Some(src) = sources().into_iter().next() else { return ("Nenhum monitor encontrado.".into(), false) };
+    let base = plan(&src, Area::Full, &Quality { fps: 60, ..Default::default() });
+    let mut tries = attempts(&src, Area::Full, &Plan { codec: Codec::Hevc, ..base });
+    tries.sort_by_key(|t| t.codec == Codec::Hevc);
+    let r = sender::check(program, &tries, std::time::Duration::from_secs(2));
+    let mut s = format!("Teste de transmissão: {}×{} a {} FPS\n", base.width, base.height, base.fps);
+    for (l, _) in &r {
+        tracing::info!("teste de transmissão: {l}");
+        s += &format!("- {l}\n");
+    }
+    (s, r.iter().any(|(_, ok)| *ok))
 }
 
 pub struct Sharing {
     stop: Arc<AtomicBool>,
     pub info: ShareInfo,
-    pub encoder: &'static str,
+    pub encoder: String,
 }
 
 impl Sharing {
-    /// Começa a transmitir na sala. `ended` é chamado uma vez se a captura acabar sozinha
-    /// (janela fechada, por exemplo). Bloqueia por alguns instantes: não chame da thread da tela.
-    pub fn start(room: Room, src: Source, area: Area, q: Quality, ended: impl FnOnce() + Send + 'static) -> Result<Self> {
-        let mut plan = plan(&src, area, &q);
-        let (tx, rx) = std::sync::mpsc::channel();
+    /// Começa a transmitir na sala, num processo à parte ([`crate::sender`]). `program`: o executável do app.
+    /// Bloqueia por alguns instantes: não chame da thread da tela.
+    pub fn start(program: &Path, room: Room, src: Source, area: Area, q: Quality, notice: impl Fn(Notice) + Send + 'static) -> Result<Self> {
+        let plan = plan(&src, area, &q);
         let stop = Arc::new(AtomicBool::new(false));
-        let stop2 = stop.clone();
-        // Tudo numa thread só: a captura do Windows fica presa a quem a abriu.
-        std::thread::Builder::new().name("nexus-share".into()).spawn(move || {
-            let mut opened = open(&src, area, &plan);
-            if opened.is_err() && plan.codec == crate::video::Codec::Hevc {
-                // Placa sem HEVC: volta ao H.264, que qualquer uma tem.
-                plan.codec = crate::video::Codec::H264;
-                if plan.width > 4096 || plan.height > 4096 {
-                    (plan.width, plan.height) = crate::share::Resolution::P1440.fit((plan.width, plan.height));
-                }
-                opened = open(&src, area, &plan);
-            }
-            let (enc, name) = match opened {
-                Ok(x) => x,
-                Err(e) => return drop(tx.send(Err(e))),
-            };
-            let info = ShareInfo { width: enc.width, height: enc.height, fps: plan.fps, codec: plan.codec };
-            room.set_share(Some(info));
-            tx.send(Ok((info, name))).ok();
-            pump(&room, enc, &plan, q.mode != Mode::Manual, matches!(src.target, Target::Test), &stop2);
-            if !stop2.swap(true, Relaxed) {
-                room.set_share(None);
-                ended();
-            }
-        })?;
-        match rx.recv() {
-            Ok(Ok((info, encoder))) => Ok(Self { stop, info, encoder }),
-            Ok(Err(e)) => Err(e),
-            Err(_) => bail!("a captura parou de repente"),
-        }
+        let r = sender::start(program.to_owned(), attempts(&src, area, &plan), Arc::new(room), q.mode != Mode::Manual, stop.clone(), notice)?;
+        Ok(Self { stop, info: r.info, encoder: r.encoder })
     }
 }
 impl Drop for Sharing {
     fn drop(&mut self) {
         self.stop.store(true, Relaxed);
-    }
-}
-
-fn pump(room: &Room, mut enc: Encoder, plan: &Plan, adapt: bool, pace: bool, stop: &AtomicBool) {
-    let start = Instant::now();
-    let mut n = 0u64;
-    let mut asked = false;
-    let mut rate = Rate::new(plan.bitrate);
-    let mut last = Instant::now();
-    let mut relayed = false;
-    // O primeiro quadro é onde um driver ruim costuma cair.
-    let (mut first, mut started) = (None, false);
-    while !stop.load(Relaxed) {
-        if room.viewers() == 0 {
-            // Ninguém assistindo: não gasta placa de vídeo.
-            std::thread::sleep(Duration::from_millis(30));
-            continue;
-        }
-        if !started && first.is_none() {
-            first = Some(crate::diag::risky("transmitir: primeiro quadro"));
-        }
-        if adapt && !relayed && room.relayed() {
-            relayed = true;
-            enc.set_bitrate(rate.start_low());
-        }
-        let want = room.needs_key();
-        match enc.next(want && !asked) {
-            Next::Packet(p) => {
-                started = true;
-                drop(first.take());
-                asked = want && !p.key;
-                room.send_video(p);
-            }
-            Next::Pending => asked |= want,
-            Next::Idle => std::thread::sleep(Duration::from_millis(1)),
-            Next::End => return,
-        }
-        if adapt && last.elapsed() >= Duration::from_secs(1) {
-            last = Instant::now();
-            if let Some(b) = rate.tick(room.congestion()) {
-                tracing::info!("taxa de bits agora: {:.1} Mbps", b as f64 / 1e6);
-                enc.set_bitrate(b);
-            }
-        }
-        if pace {
-            n += 1;
-            let due = Duration::from_micros(n * 1_000_000 / plan.fps as u64);
-            std::thread::sleep(due.saturating_sub(start.elapsed()));
-        }
     }
 }
 
@@ -333,6 +306,14 @@ mod tests {
         let f = filter(&SRC, Area::Center, &p, "hevc_nvenc");
         assert!(f.contains("hmonitor=77:max_framerate=120:crop_left=440:crop_right=440:width=2560:height=1440"), "{f}");
         assert!(!f.contains("hwdownload"));
+    }
+    #[cfg(windows)]
+    #[test]
+    fn hevc_cai_para_h264() {
+        let q = Quality::default();
+        let p = Plan { codec: Codec::Hevc, ..plan(&SRC, Area::Full, &q) };
+        let v = attempts(&SRC, Area::Full, &p);
+        assert_eq!((v.len(), v[0].encoder.as_str(), v.last().unwrap().encoder.as_str()), (7, "hevc_nvenc", "libx264"));
     }
     #[test]
     fn taxa_desce_com_perda_e_volta_ao_alvo() {

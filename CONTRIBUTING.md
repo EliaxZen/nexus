@@ -7,6 +7,7 @@
 | `app/ui/` | **O visual.** Um arquivo por tela, em [Slint](https://docs.slint.dev), parecido com CSS e HTML juntos |
 | `app/src/` | Liga os botões da tela ao resto (`control.rs`) e mostra o vídeo (`view.rs`) |
 | `core/` | Salas, voz (`core/src/voice`), vídeo, convites e atualização. Não sabe nada de tela |
+| `docs/` | Desenho, plano, pesquisa e o que fazer com quedas e antivírus |
 | `android/` | A parte em Kotlin que o Android exige |
 | `packaging/`, `tools/` | Instalador e scripts |
 | `site/` | A página que abre quando alguém clica num convite |
@@ -48,6 +49,8 @@ No Linux o app abre e conversa, mas transmite só uma imagem de teste. Para abri
 NEXUS_DIR=/tmp/a cargo run
 NEXUS_DIR=/tmp/b cargo run -- "LINK-DO-CONVITE"
 ```
+
+No Windows, a tela é capturada por um segundo processo do próprio app (`core/src/sender.rs`), para um driver ruim não derrubar a conversa.
 
 Os instaladores saem de `tools/pacote.sh windows` e `tools/pacote.sh android`.
 

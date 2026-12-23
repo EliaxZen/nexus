@@ -33,6 +33,10 @@ O preço disso é o upload: **quem transmite envia uma cópia para cada pessoa q
 - Quem assiste também precisa de um aparelho que dê conta de mostrar 4K nesse ritmo.
 - Cabo de rede em vez de Wi-Fi, dos dois lados.
 
+### O antivírus acusou o app?
+
+Pode ser engano, mas confira antes: cada versão traz o `SHA256SUMS.txt` e um atestado de que saiu deste repositório. O passo a passo está em [docs/defender.md](docs/defender.md). Não desligue o antivírus nem crie exclusões.
+
 ### Privacidade
 
 O link é a chave da sala: quem tem o link entra. O código fica depois do `#`, parte que o navegador não envia a servidor nenhum. Numa conexão direta, os participantes conseguem ver o endereço IP uns dos outros. Nome, salas recentes, preferências e o volume que você deu a cada pessoa ficam só no aparelho. Os atalhos do Windows só consultam as teclas que você escolheu, e só durante a chamada.

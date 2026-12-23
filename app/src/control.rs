@@ -8,6 +8,7 @@ use nexus_core::invite::Invite;
 use nexus_core::proto::{Profile, State};
 use nexus_core::room::{Event, Node, Room, Sink};
 use nexus_core::share::{FPS, Mode, Plan, Quality, Resolution};
+use nexus_core::sender::{self, Notice};
 use nexus_core::store::{Recent, Store};
 use nexus_core::update::{self, Update};
 use nexus_core::video::Codec;
@@ -354,6 +355,20 @@ impl Shared {
             std::thread::spawn(move || {
                 let r = diag::report(fall.as_ref(), 300);
                 s2.ui(move |_, a| {
+                    a.set_report(r.into());
+                    a.set_modal(Modal::Report);
+                });
+            });
+        });
+        let s = self.clone();
+        a.on_test_share(move || {
+            let s = s.clone();
+            s.ui(|_, a| a.set_busy("Testando a transmissão…".into()));
+            std::thread::spawn(move || {
+                let text = std::env::current_exe().map_or_else(|e| e.to_string(), |me| capture::check(&me).0);
+                let r = format!("{text}\n{}", diag::report(None, 120));
+                s.ui(move |_, a| {
+                    a.set_busy("".into());
                     a.set_report(r.into());
                     a.set_modal(Modal::Report);
                 });
@@ -769,18 +784,25 @@ impl Shared {
             let only = src.process.filter(|_| q.own_audio);
             std::thread::spawn(move || {
                 let s2 = s.clone();
-                let r = Sharing::start(room.clone(), src, area, q, move || {
-                    s2.toast("A transmissão terminou: a janela foi fechada ou a captura parou.", true);
-                    s2.stop_share();
+                let r = std::env::current_exe().map_err(Into::into).and_then(|me| {
+                    Sharing::start(&me, room.clone(), src, area, q, move |n| {
+                        let text = match n {
+                            Notice::Recovered => return s2.toast("O codificador da placa de vídeo falhou. A transmissão continua com outro.", true),
+                            Notice::Ended => "A transmissão terminou: a janela foi fechada ou a captura parou.",
+                            Notice::Failed => "A transmissão parou por uma falha no vídeo. A conversa continua.",
+                            Notice::Killed => sender::KILLED,
+                        };
+                        s2.toast(text, true);
+                        s2.stop_share();
+                    })
                 });
                 match r {
                     Err(e) => {
                         tracing::error!("transmissão: {e:#}");
-                        s.toast("Não consegui transmitir. Atualize o driver da placa de vídeo ou tente uma resolução menor.", true);
+                        s.toast(e.to_string(), true);
                     }
                     Ok(sh) => {
                         let (i, soft) = (sh.info, sh.encoder == "libx264");
-                        tracing::info!("transmitindo {}x{} a {} FPS com {}", i.width, i.height, i.fps, sh.encoder);
                         let system = q.audio.then(|| voice::system_audio(q.audio_kbps(), only, Arc::new(move |k, at, d: &[u8]| room.send_audio(k, at, d)))).flatten();
                         let mut c = s.call.lock().unwrap();
                         if c.room.is_some() {

@@ -17,3 +17,10 @@ jobs:
       - if: steps.ff.outputs.cache-hit != 'true'
         run: tools/build-ffmpeg.sh linux
       - run: cargo test --locked
+  # Falhas conhecidas nas dependências e código vindo de fora do crates.io.
+  dependencias:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with: { command: check advisories sources }

@@ -7,8 +7,26 @@ T=${1:?alvo: linux, windows ou android}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 W=${NEXUS_BUILD_DIR:-$ROOT/target/native}; OUT=$ROOT/third_party/ffmpeg/$T
 FFVER=9.1
+# Tudo que entra no executável tem versão fixa: o que foi conferido é o que é compilado.
+FFSHA=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+X264=b35605ace3ddf7c1a5d67a2eb553f034aef41d55
+MINGW=8acff4e19351ada59baa61f4bbc2bc4f19377410 # v14.x
+NVENC=f2053071ea93137255b6dcf42e9b4c9e0965a44e
+AMF=57ee0cfb0e1a08d9041f77435653794c1b012be0
 mkdir -p "$W" "$OUT"; cd "$W"
-[ -d ffmpeg-$FFVER ] || curl -fsSL https://ffmpeg.org/releases/ffmpeg-$FFVER.tar.xz | tar xJ
+if [ ! -d ffmpeg-$FFVER ]; then
+  curl -fsSL -o ff.tar.xz https://ffmpeg.org/releases/ffmpeg-$FFVER.tar.xz
+  echo "$FFSHA  ff.tar.xz" | sha256sum -c --quiet
+  tar xJf ff.tar.xz
+fi
+at() { # pasta, endereço, commit, [parte do repositório]
+  [ -d "$1" ] && [ "$(git -C "$1" rev-parse HEAD)" = "$3" ] && return
+  rm -rf "$1"; git init -q "$1"
+  if [ -n "${4:-}" ]; then git -C "$1" sparse-checkout set "$4"; fi
+  git -C "$1" fetch -q --depth 1 --filter=blob:none "$2" "$3"
+  git -C "$1" remote add origin "$2"; git -C "$1" config remote.origin.promisor true
+  git -C "$1" -c advice.detachedHead=false checkout -q FETCH_HEAD
+}
 COMMON=(--prefix="$OUT" --enable-static --disable-shared --disable-programs --disable-doc --disable-debug
   --disable-everything --disable-autodetect --disable-network --disable-avformat --disable-avdevice
   --disable-swresample --enable-gpl --enable-version3 --enable-pic
@@ -17,7 +35,7 @@ COMMON=(--prefix="$OUT" --enable-static --disable-shared --disable-programs --di
   --enable-filter=scale,format,fps,hwdownload,hwupload,null,buffer,buffersink,testsrc2,crop)
 
 x264() { # $1 = argumentos extras do configure
-  [ -d x264 ] || git clone -q --depth 1 -b stable https://code.videolan.org/videolan/x264.git
+  at x264 https://code.videolan.org/videolan/x264.git $X264
   rm -rf "x264-$T"; mkdir "x264-$T"; (cd "x264-$T" && ../x264/configure --prefix="$OUT" --enable-static --enable-pic \
     --disable-cli --disable-opencl --bit-depth=8 "$@" >/dev/null && make -j"$(nproc)" >/dev/null && make install >/dev/null)
 }
@@ -36,12 +54,12 @@ windows)
   P=x86_64-w64-mingw32
   # Cabeçalhos novos do mingw-w64: a captura Windows.Graphics.Capture precisa deles.
   if [ ! -d mingw-inc ]; then
-    [ -d mingw-w64 ] || git clone -q --depth 1 -b v14.x https://github.com/mingw-w64/mingw-w64
+    at mingw-w64 https://github.com/mingw-w64/mingw-w64 $MINGW
     mkdir -p mh && (cd mh && ../mingw-w64/mingw-w64-headers/configure --host=$P --prefix="$W/mingw-inc" --with-default-msvcrt=msvcrt >/dev/null && make install >/dev/null)
   fi
-  [ -d nv-codec-headers ] || git clone -q --depth 1 https://github.com/FFmpeg/nv-codec-headers
+  at nv-codec-headers https://github.com/FFmpeg/nv-codec-headers $NVENC
   make -s -C nv-codec-headers install PREFIX="$OUT" >/dev/null
-  if [ ! -d AMF ]; then git clone -q --depth 1 --filter=blob:none --sparse https://github.com/GPUOpen-LibrariesAndSDKs/AMF; (cd AMF && git sparse-checkout set amf/public/include); fi
+  at AMF https://github.com/GPUOpen-LibrariesAndSDKs/AMF $AMF amf/public/include
   mkdir -p "$OUT/include"; rm -rf "$OUT/include/AMF"; cp -r AMF/amf/public/include "$OUT/include/AMF"
   x264 --host=$P --cross-prefix=$P-
   ff --arch=x86_64 --target-os=mingw32 --cross-prefix=$P- --pkg-config=pkg-config --pkg-config-flags=--static \

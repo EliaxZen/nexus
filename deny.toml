@@ -1,0 +1,12 @@
+# Conferência das dependências Rust: cargo deny check
+[graph]
+targets = ["x86_64-pc-windows-gnu", "aarch64-linux-android", "x86_64-unknown-linux-gnu"]
+
+[advisories]
+# Falhas conhecidas (RustSec) barram; pacote apenas sem manutenção, só se for escolha direta nossa.
+unmaintained = "workspace"
+yanked = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
