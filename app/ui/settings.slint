@@ -81,8 +81,12 @@ export component SettingsPage inherits Flickable {
                 spacing: 8px;
                 alignment: start;
                 Button { text: "Ver registro"; clicked => { App.open-report(); } }
-                if !App.mobile: Button { text: "Testar transmissão"; clicked => { App.test-share(); } }
                 Button { text: "Apagar"; clicked => { App.erase-logs(); } }
+            }
+            if !App.mobile: Hint { text: "A transmissão falha? O teste abre cada codificador deste computador e mostra qual funciona. Ninguém vê a sua tela."; }
+            if !App.mobile: HorizontalLayout {
+                alignment: start;
+                Button { text: "Testar transmissão"; clicked => { App.test-share(); } }
             }
         }
         HorizontalLayout { alignment: start; AboutSlint { width: 160px; height: 70px; } }
