@@ -25,6 +25,8 @@ Get-FileHash "$env:LOCALAPPDATA\Programs\NEXUS\nexus.exe", "$env:USERPROFILE\Dow
 
 Se algum não bater com a tabela, não abra o arquivo e avise.
 
+No computador afetado, o Defender acusou só o instalador da 0.1.0, 7 segundos **depois** da queda. Ou seja: não foi ele que fechou o app.
+
 ### O que o Defender diz hoje
 
 Em 23/12/2026, com as assinaturas 1.467.141.0, a verificação sob demanda num Windows Server 2025 não encontrou ameaça no pacote novo nem nos instaladores da 0.1.0 e da 0.2.0. Ela **não** é igual à do seu PC: lá a proteção em tempo real também consulta a nuvem e observa o que o programa faz ao rodar, e é daí que costuma vir um `!ml`.
