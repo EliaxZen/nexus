@@ -66,10 +66,10 @@ struct Case {
 }
 /// Os testes rodam juntos no mesmo processo: a queda é pedida por um programa intermediário, e não pelo ambiente daqui.
 fn go(env: &str, tries: Vec<Attempt>) -> Case {
-    use std::os::unix::fs::PermissionsExt;
     let p = std::env::temp_dir().join(format!("nexus-transmissor-{}", rand::random::<u64>()));
-    std::fs::write(&p, format!("#!/bin/sh\n{env}\nexec '{}' \"$@\"\n", env!("CARGO_BIN_EXE_transmissor-de-teste"))).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let text = format!("#!/bin/sh\n{env}\nexec '{}' \"$@\"\n", env!("CARGO_BIN_EXE_transmissor-de-teste"));
+    // Quem escreve é outro processo: aberto aqui, o arquivo vazaria para o que outro teste estivesse iniciando ("Text file busy").
+    assert!(std::process::Command::new("sh").args(["-c", "printf %s \"$1\" > \"$0\" && chmod 755 \"$0\""]).arg(&p).arg(text).status().unwrap().success());
     let (tv, stop, (tx, notices)) = (Arc::new(Tv::default()), Arc::new(AtomicBool::new(false)), mpsc::channel());
     let started = sender::start(p.clone(), tries, tv.clone(), true, stop.clone(), move |n| _ = tx.send(n));
     Case { _program: Program(p), tv, stop, notices, started }
